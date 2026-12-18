@@ -9,6 +9,8 @@ public interface IFeaturesDataContext
     DbSet<ApplicationEntity> Applications { get; set; }
     DbSet<ApplicationFeatureEntity> ApplicationFeatures { get; set; }
     DbSet<ApplicationFeatureUsageEntity> ApplicationFeatureUsage { get; set; }
+    DbSet<ManagerSigningKeyEntity> ManagerSigningKeys { get; set; }
+    DbSet<NodeSettingEntity> NodeSettings { get; set; }
 
     public int SaveChanges();
 }

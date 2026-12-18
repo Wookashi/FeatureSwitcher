@@ -3,12 +3,14 @@ using System.Reflection;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.ResponseCompression;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Wookashi.FeatureSwitcher.Manager.Api.Configuration;
 using Wookashi.FeatureSwitcher.Manager.Api.Extensions;
 using Wookashi.FeatureSwitcher.Manager.Api.Services;
+using Wookashi.FeatureSwitcher.Manager.Api.Services.NodeAuth;
 using Wookashi.FeatureSwitcher.Manager.Database.Extensions;
 using Wookashi.FeatureSwitcher.Shared.Abstraction.Json;
 using Wookashi.FeatureSwitcher.Shared.Abstraction.Logger;
@@ -66,6 +68,13 @@ builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"))
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<NodeAccessService>();
 builder.Services.AddScoped<NodeService>();
+
+// Signing of Manager -> Node requests (see NodeRequestSigner).
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<NodeSigningKeyService>();
+builder.Services.AddSingleton<NodeRequestSigner>();
+builder.Services.AddSingleton<NodeClockOffsets>();
+builder.Services.AddHostedService<NodeSigningKeyHostedService>();
 
 builder.Services.Configure<AuditLogSettings>(builder.Configuration.GetSection("AuditLog"));
 builder.Services.Configure<FeatureUsageSettings>(builder.Configuration.GetSection("FeatureUsage"));
@@ -143,6 +152,10 @@ app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { ok = true, version = appVersion, ts = DateTimeOffset.UtcNow })).ExcludeFromDescription();
 
 app.MapControllers();
+// Unknown API paths answer 404, not the web UI's index.html with 200: callers (nodes probing for an
+// endpoint an older Manager lacks, scripts, the UI itself) must see that the endpoint does not exist.
+// A literal "api" segment outranks the SPA fallback's catch-all; real endpoints outrank both.
+app.MapFallback("/api/{**path}", () => Results.NotFound()).ExcludeFromDescription();
 app.MapFallbackToFile("index.html");
 
 app.Run();

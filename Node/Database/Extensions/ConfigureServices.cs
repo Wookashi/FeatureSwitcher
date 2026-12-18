@@ -50,6 +50,7 @@ public static class ConfigureServices
             }
 
             services.AddSingleton<FeatureUsageBuffer>();
+            services.AddScoped<IManagerTrustRepository, ManagerTrustRepository>();
             return services.AddScoped<IFeatureRepository, FeatureRepository>();
         }
     }

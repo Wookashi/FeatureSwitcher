@@ -10,6 +10,8 @@ on:
       - ".github/workflows/docker-manager.yml"
       - ".github/workflows/tests.yml"
       - ".github/scripts/upgrade-test.sh"
+      - ".github/scripts/compat-test.sh"
+      - ".github/workflows/compat-test.yml"
 
   workflow_dispatch:
     inputs:
@@ -50,9 +52,17 @@ jobs:
             "${{ secrets.DOCKERHUB_USERNAME }}/featureswitcher-manager:${{ inputs.previous_version || 'latest' }}" \
             featureswitcher-manager:candidate
 
+  # Both candidate images against each other and against the released ones, so an upgrade in either
+  # order keeps flag toggles working (request signing between Manager and Node).
+  compat-test:
+    uses: ./.github/workflows/compat-test.yml
+    secrets: inherit
+    with:
+      previous_version: ${{ inputs.previous_version || 'latest' }}
+
   release:
     if: github.ref_type == 'tag'
-    needs: [tests, upgrade-test]
+    needs: [tests, upgrade-test, compat-test]
     runs-on: ubuntu-latest
 
     steps:

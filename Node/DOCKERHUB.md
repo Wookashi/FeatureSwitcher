@@ -38,6 +38,9 @@ docker run -d \
 > `ManagerSettings__Password`. These must match an existing **Admin** account in
 > the Manager (created during the Manager's first-run setup), or self-registration
 > will fail until that account exists.
+>
+> Flag changes are accepted only when signed by that Manager. The Node fetches the
+> Manager's public keys from `ManagerSettings__Url` by itself; there is nothing to configure.
 
 ## Configuration
 
@@ -52,7 +55,7 @@ docker run -d \
 | `NodeConfiguration__DiagnosticsInterval` | _(not set — disabled)_ | How often memory/GC statistics are logged, e.g. `00:15:00`; not set or `00:00:00` disables |
 | `NodeConfiguration__UsageFlushInterval` | `00:01:00` | How often buffered flag usage (last-used time, daily read counts) is written to the database |
 | `NodeConfiguration__UsageRetention` | `60.00:00:00` | How long daily read counts are kept; older ones are deleted by the daily sweep. The last read shown in the Manager comes from them, so keep it at least as long as the Manager's `FeatureUsage__UnreadWarningAfter`. `00:00:00` keeps them indefinitely; values below 7 days are raised to 7 |
-| `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service |
+| `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service; also where the Node fetches the keys that verify the Manager's requests |
 | `ManagerSettings__Username` | _(empty)_ | Manager admin username for self-registration |
 | `ManagerSettings__Password` | _(empty)_ | Manager admin password for self-registration |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Hosting environment |

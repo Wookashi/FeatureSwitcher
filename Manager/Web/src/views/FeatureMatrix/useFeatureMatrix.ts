@@ -9,13 +9,22 @@ import type {
   NodeStateDto,
 } from './types';
 import { ConcurrencyLimiter } from './concurrency';
-import { authFetch } from '../../auth';
+import { authFetch, isNodeSignatureRejected, toApiError } from '../../auth';
+
+/**
+ * Why a node's data could not be loaded. `signatureRejected` means the node is reachable but did not
+ * accept the Manager's request signature, which is a different problem from the node being down.
+ */
+export interface NodeProblem {
+  message: string;
+  signatureRejected: boolean;
+}
 
 interface UseFeatureMatrixResult {
   nodes: NodeDto[];
   rows: FeatureMatrixRow[];
   errors: FetchError[];
-  unreachableNodes: Map<string, string>; // nodeName -> error message
+  unreachableNodes: Map<string, NodeProblem>; // nodeName -> why the node's data could not be loaded
   nodeStates: Map<string, NodeStateDto>; // nodeName -> state
   isLoadingNodes: boolean;
   isLoading: boolean;
@@ -36,7 +45,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
   const [nodes, setNodes] = useState<NodeDto[]>([]);
   const [rows, setRows] = useState<FeatureMatrixRow[]>([]);
   const [errors, setErrors] = useState<FetchError[]>([]);
-  const [unreachableNodes, setUnreachableNodes] = useState<Map<string, string>>(new Map());
+  const [unreachableNodes, setUnreachableNodes] = useState<Map<string, NodeProblem>>(new Map());
   const [nodeStates, setNodeStates] = useState<Map<string, NodeStateDto>>(new Map());
   const [isLoadingNodes, setIsLoadingNodes] = useState(true);
   const [pendingRequests, setPendingRequests] = useState(0);
@@ -133,7 +142,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         const response = await authFetch(endpoint, { signal: combinedSignal });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          throw await toApiError(response);
         }
 
         const features: FeatureDto[] = await response.json();
@@ -209,7 +218,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         const response = await authFetch(endpoint, { signal: combinedSignal });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          throw await toApiError(response);
         }
 
         const applications: ApplicationDto[] = await response.json();
@@ -234,7 +243,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         // Mark node as unreachable
         setUnreachableNodes((prev) => {
           const next = new Map(prev);
-          next.set(node.name, message);
+          next.set(node.name, { message, signatureRejected: isNodeSignatureRejected(err) });
           return next;
         });
       }
@@ -273,7 +282,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         const response = await authFetch(endpoint, { signal: combinedSignal });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          throw await toApiError(response);
         }
 
         const nodeList: NodeDto[] = await response.json();
@@ -338,7 +347,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          throw await toApiError(response);
         }
 
         // Update cache for every application that has this shared feature on the node.
@@ -372,7 +381,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
           signal: AbortSignal.timeout(10000),
         });
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          throw await toApiError(response);
         }
         refresh();
       } catch (err) {

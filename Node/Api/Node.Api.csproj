@@ -27,6 +27,10 @@
     </ItemGroup>
 
     <ItemGroup>
+      <InternalsVisibleTo Include="Wookashi.FeatureSwitcher.Node.Database.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
       <ProjectReference Include="..\Abstraction\Node.Abstraction.csproj" />
       <ProjectReference Include="..\Database\Node.Database.csproj" />
     </ItemGroup>

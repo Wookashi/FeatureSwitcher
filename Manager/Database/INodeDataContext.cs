@@ -9,6 +9,7 @@ internal interface INodeDataContext
     public DbSet<UserEntity> Users { get; set; }
     public DbSet<UserNodeAccessEntity> UserNodeAccess { get; set; }
     public DbSet<AuditLogEntity> AuditLogs { get; set; }
+    public DbSet<NodeSigningKeyEntity> NodeSigningKeys { get; set; }
     public int SaveChanges();
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

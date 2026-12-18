@@ -93,6 +93,11 @@ internal class NodesController : ControllerBase
             var apps = await _nodeService.GetApplicationsAsync(nodeId);
             return Ok(apps);
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            _logger.LogWarning("Node {NodeId} rejected the Manager's request signature while fetching applications", nodeId);
+            return NodeRejectedSignature();
+        }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "Node {NodeId} unreachable while fetching applications", nodeId);
@@ -126,6 +131,11 @@ internal class NodesController : ControllerBase
             var features = await _nodeService.GetFeaturesForApplicationAsync(nodeId, appName);
             return Ok(features);
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            _logger.LogWarning("Node {NodeId} rejected the Manager's request signature while fetching features for app {AppName}", nodeId, appName);
+            return NodeRejectedSignature();
+        }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "Node {NodeId} unreachable while fetching features for app {AppName}", nodeId, appName);
@@ -147,6 +157,11 @@ internal class NodesController : ControllerBase
             var pending = await _nodeService.GetPendingFeaturesAsync(nodeId);
             return Ok(pending);
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            _logger.LogWarning("Node {NodeId} rejected the Manager's request signature while fetching pending features", nodeId);
+            return NodeRejectedSignature();
+        }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "Node {NodeId} unreachable while fetching pending features", nodeId);
@@ -167,6 +182,11 @@ internal class NodesController : ControllerBase
         {
             var pending = await _nodeService.GetPendingApplicationsAsync(nodeId);
             return Ok(pending);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            _logger.LogWarning("Node {NodeId} rejected the Manager's request signature while fetching pending applications", nodeId);
+            return NodeRejectedSignature();
         }
         catch (HttpRequestException ex)
         {
@@ -201,6 +221,7 @@ internal class NodesController : ControllerBase
         {
             HttpStatusCode.NotFound => NotFound(),
             HttpStatusCode.Conflict => Conflict("Feature was restored between view and confirmation"),
+            HttpStatusCode.Unauthorized => NodeRejectedSignature(),
             HttpStatusCode.BadGateway => StatusCode(StatusCodes.Status502BadGateway, "Node unreachable"),
             HttpStatusCode.GatewayTimeout => StatusCode(StatusCodes.Status504GatewayTimeout, "Node request timed out"),
             _ => StatusCode(StatusCodes.Status500InternalServerError)
@@ -228,11 +249,21 @@ internal class NodesController : ControllerBase
         {
             HttpStatusCode.NotFound => NotFound(),
             HttpStatusCode.Conflict => Conflict("Application was restored between view and confirmation"),
+            HttpStatusCode.Unauthorized => NodeRejectedSignature(),
             HttpStatusCode.BadGateway => StatusCode(StatusCodes.Status502BadGateway, "Node unreachable"),
             HttpStatusCode.GatewayTimeout => StatusCode(StatusCodes.Status504GatewayTimeout, "Node request timed out"),
             _ => StatusCode(StatusCodes.Status500InternalServerError)
         };
     }
+
+    // A 401 from a node means it did not accept the Manager's request signature (the user's own
+    // session is fine), so it is reported as a node-side problem, not as "log in again".
+    internal const string NodeRejectedSignatureCode = "NodeRejectedSignature";
+    internal const string NodeRejectedSignatureMessage =
+        "Node rejected the Manager's request signature. Check the node log; it fetches the Manager's keys by itself.";
+
+    private ObjectResult NodeRejectedSignature() =>
+        StatusCode(StatusCodes.Status502BadGateway, new { error = NodeRejectedSignatureMessage, code = NodeRejectedSignatureCode });
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -275,6 +306,7 @@ internal class NodesController : ControllerBase
         {
             HttpStatusCode.OK => Ok(),
             HttpStatusCode.BadRequest => BadRequest(),
+            HttpStatusCode.Unauthorized => NodeRejectedSignature(),
             HttpStatusCode.BadGateway => StatusCode(StatusCodes.Status502BadGateway, "Node unreachable"),
             HttpStatusCode.GatewayTimeout => StatusCode(StatusCodes.Status504GatewayTimeout, "Node request timed out"),
             _ => StatusCode(StatusCodes.Status500InternalServerError)

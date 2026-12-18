@@ -19,7 +19,7 @@ Client Apps (SDK) ──HTTP──> Node (per-environment) ──HTTP──> Man
 ```
 
 - **Manager** — central control plane. Hosts the web UI and REST API, keeps the node registry, manages users (JWT + roles), forwards feature toggles to nodes. Listens on **port 5033**.
-- **Node** — one per environment (development, UAT, production…). Client apps register feature flags with it and read their state from it. Each node self-registers with the Manager on startup. Listens on **port 5216**.
+- **Node** — one per environment (development, UAT, production…). Client apps register feature flags with it and read their state from it. Each node self-registers with the Manager on startup and accepts flag changes only when they are signed by that Manager (automatic, nothing to configure — see the [README](../README.md#manager--node-request-signing)). Listens on **port 5216**.
 - **Client** — the `Wookashi.FeatureSwitcher.Client` NuGet package your .NET app uses to talk to a Node. Not a container.
 
 Both Manager and Node store their data in **SQLite** under `/data`.
@@ -275,7 +275,7 @@ Listens on **5033** (HTTP). Mount a volume at **`/data`** to persist the databas
 | `NodeConfiguration__DiagnosticsInterval` | _(not set — disabled)_ | How often memory/GC statistics are logged, e.g. `00:15:00`; not set or `00:00:00` disables |
 | `NodeConfiguration__UsageFlushInterval` | `00:01:00` | How often buffered flag usage (last-used time, daily read counts) is written to the database |
 | `NodeConfiguration__UsageRetention` | `60.00:00:00` | How long daily read counts are kept; older ones are deleted by the daily sweep. The last read shown in the Manager comes from them, so keep it at least as long as the Manager's `FeatureUsage__UnreadWarningAfter`. `00:00:00` keeps them indefinitely; values below 7 days are raised to 7 |
-| `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service |
+| `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service. The node registers there and fetches from it the keys that verify the Manager's requests; when not set, Manager requests are not verified |
 | `ManagerSettings__Username` | _(empty)_ | Manager admin username, for self-registration |
 | `ManagerSettings__Password` | _(empty)_ | Manager admin password, for self-registration |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Hosting environment |
@@ -337,6 +337,25 @@ for something else holding the database:
     sh -c "apk add --no-cache sqlite && sqlite3 /data/fs_node.db '.backup /backup/fs_node.db'"
   ```
 - slow storage (network volumes) makes every write slower and raises lock contention.
+
+**The Feature Matrix shows "Signature rejected" for a node.**
+The node refused the Manager's request signature. The node log says why, in a line like
+`Rejected GET /applications from … : Manager signature check failed (WrongAudience)`:
+- `WrongAudience` — the node now runs under a different `NodeConfiguration__Name` than the
+  Manager entry you are using. A renamed node registers as a new entry; delete the old one.
+- `UnknownKey` — the node could not get the Manager's keys. Check that the node's
+  `ManagerSettings__Url` points to **this** Manager and that the node can reach it (the node
+  log shows "not reachable for its signing keys").
+- `clock_skew` — the clocks differ by more than a minute and the automatic correction did not
+  help; sync the clocks (NTP) on both hosts.
+
+The Manager keeps you logged in; only the affected node shows the message.
+
+**Calling a node's API directly answers 401.**
+Endpoints only the Manager uses (listing applications and features, changing a flag state,
+pending deletions) accept only requests signed by the Manager. Change flags through the
+Manager UI or the Manager API. Client endpoints (`POST /applications`, `GET …/state/`) and
+`/health` need no signature.
 
 **I want to start completely fresh.**
 `docker-compose down -v` removes the data volumes, wiping users, nodes, and flags. The

@@ -33,6 +33,8 @@ export interface FeatureDto {
 export interface NodeStateDto {
   status: string;
   version?: string | null;
+  // Whether the node accepts only requests signed by the Manager; absent from nodes older than signing.
+  managerSignatureRequired?: boolean | null;
 }
 
 // Cell state for the matrix

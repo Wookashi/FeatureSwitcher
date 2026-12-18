@@ -15,7 +15,7 @@ namespace Wookashi.FeatureSwitcher.Manager.Database.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.12");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Wookashi.FeatureSwitcher.Manager.Database.Entities.AuditLogEntity", b =>
                 {
@@ -72,6 +72,35 @@ namespace Wookashi.FeatureSwitcher.Manager.Database.Migrations
                         .IsUnique();
 
                     b.ToTable("Nodes");
+                });
+
+            modelBuilder.Entity("Wookashi.FeatureSwitcher.Manager.Database.Entities.NodeSigningKeyEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kid")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("PrivateKey")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<DateTime?>("RetiredAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Kid")
+                        .IsUnique();
+
+                    b.ToTable("NodeSigningKeys");
                 });
 
             modelBuilder.Entity("Wookashi.FeatureSwitcher.Manager.Database.Entities.UserEntity", b =>

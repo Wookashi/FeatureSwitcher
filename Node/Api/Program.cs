@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.OpenApi;
 using Wookashi.FeatureSwitcher.Node.Abstraction.Database.Dtos;
@@ -6,6 +7,7 @@ using Wookashi.FeatureSwitcher.Node.Abstraction.Infrastructure.Exceptions;
 using Wookashi.FeatureSwitcher.Node.Api.Configuration;
 using Wookashi.FeatureSwitcher.Node.Api.HealthChecks;
 using Wookashi.FeatureSwitcher.Node.Api.Models;
+using Wookashi.FeatureSwitcher.Node.Api.Security;
 using Wookashi.FeatureSwitcher.Node.Api.Services;
 using Wookashi.FeatureSwitcher.Node.Database.Extensions;
 using Wookashi.FeatureSwitcher.Shared.Abstraction.Json;
@@ -44,6 +46,13 @@ builder.Services.AddHttpClient("ManagerHealthCheck", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(5);
 });
+builder.Services.AddHttpClient(ManagerKeyProvider.HttpClientName, client =>
+{
+    client.Timeout = ManagerKeyProvider.FetchTimeout;
+});
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ManagerKeyProvider>();
+builder.Services.AddHostedService<ManagerKeyBootstrapHostedService>();
 builder.Services.AddHostedService<ManagerRegistrationHostedService>();
 builder.Services.AddHostedService<SoftDeleteSweepHostedService>();
 builder.Services.AddHostedService<RuntimeDiagnosticsHostedService>();
@@ -139,6 +148,9 @@ if (dbConnectionString != string.Empty)
 }
 
 app.UseHttpsRedirection();
+
+// Endpoints tagged "Manager" accept only requests signed by this node's Manager (keys fetched from it).
+app.UseManagerSignature();
 
 app.UseHealthCheck(
     nodeConfig?.Name ?? "(not set)",

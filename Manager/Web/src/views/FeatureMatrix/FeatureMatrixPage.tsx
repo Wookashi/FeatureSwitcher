@@ -39,6 +39,8 @@ import {
   SearchOutlined,
   FilterOutlined,
   DisconnectOutlined,
+  LockOutlined,
+  UnlockOutlined,
   LogoutOutlined,
   TeamOutlined,
   KeyOutlined,
@@ -57,7 +59,7 @@ import { removeToken, useAuth } from '../../auth';
 import { ChangePasswordModal } from '../UserManagement';
 import { PendingDeletionModal, usePendingDeletion } from '../PendingDeletion';
 import { useAppVersion } from '../../version/useAppVersion';
-import type { FeatureMatrixRow, CellState, NodeDto } from './types';
+import type { FeatureMatrixRow, CellState, NodeDto, NodeStateDto } from './types';
 import { FeatureDetailsDrawer, type FeatureDetailsTarget } from './FeatureDetailsDrawer';
 import {
   describeReads,
@@ -197,6 +199,19 @@ function hasDifferences(row: FeatureMatrixRow, nodeNames: string[], mode: DiffMo
   }
   if (states.length < 2) return false;
   return states.some((s) => s !== states[0]);
+}
+
+/**
+ * Why a node accepts Manager requests without the Manager's signature, or null when it requires the
+ * signature (or its state is not known yet). Only a node that answered its health check is judged.
+ */
+function unsignedNodeHint(state: NodeStateDto | undefined): string | null {
+  if (!state?.version || state.managerSignatureRequired === true) {
+    return null;
+  }
+  return state.managerSignatureRequired === false
+    ? 'Unsigned: this node does not check that requests come from this Manager, so anyone who can reach it can change its flags. Check ManagerSettings__Url on the node.'
+    : 'Unsigned: this node version does not check that requests come from this Manager, so anyone who can reach it can change its flags. Upgrade the node.';
 }
 
 export default function FeatureMatrixPage() {
@@ -412,30 +427,41 @@ export default function FeatureMatrixPage() {
 
     const nodeColumns: ColumnsType<TreeRow> = orderedNodes.map((node) => ({
       title: (() => {
-        const errorMsg = unreachableNodes.get(node.name);
+        const problem = unreachableNodes.get(node.name);
         const state = nodeStates.get(node.name);
         const tooltipContent = (
           <div>
             <div>Address: {nodeMap.get(node.name)?.address}</div>
             {state?.version && <div>Version: v{state.version}</div>}
             {state?.status && <div>Status: {state.status}</div>}
-            {errorMsg && <div>Unreachable: {errorMsg}</div>}
+            {problem && (
+              <div>{problem.signatureRejected ? 'Signature rejected' : 'Unreachable'}: {problem.message}</div>
+            )}
           </div>
         );
-        const nodeLabel = errorMsg ? (
+        const nodeLabel = problem ? (
           <Tooltip title={tooltipContent}>
             <Space size={4}>
-              <DisconnectOutlined style={{ color: '#ff4d4f' }} />
+              {problem.signatureRejected
+                ? <LockOutlined style={{ color: '#ff4d4f' }} />
+                : <DisconnectOutlined style={{ color: '#ff4d4f' }} />}
               <span style={{ color: '#ff4d4f' }}>{node.name}</span>
             </Space>
           </Tooltip>
         ) : (
-          <Tooltip title={tooltipContent}>
-            <Space size={4}>
-              <CloudServerOutlined />
-              <span>{node.name}</span>
-            </Space>
-          </Tooltip>
+          <Space size={4}>
+            <Tooltip title={tooltipContent}>
+              <Space size={4}>
+                <CloudServerOutlined />
+                <span>{node.name}</span>
+              </Space>
+            </Tooltip>
+            {unsignedNodeHint(state) && (
+              <Tooltip title={unsignedNodeHint(state)}>
+                <UnlockOutlined style={{ color: '#faad14' }} aria-label="Unsigned node" />
+              </Tooltip>
+            )}
+          </Space>
         );
         const leftCanMove = canMoveLeft(node.name);
         const rightCanMove = canMoveRight(node.name);
@@ -506,10 +532,12 @@ export default function FeatureMatrixPage() {
         const cellState = record.cells[node.name];
         // If no cell state and loading is done, show N/A
         if (!cellState && !isLoading) {
-          const errorMsg = unreachableNodes.get(node.name);
-          const reason = errorMsg
-            ? `Node unreachable: ${errorMsg}`
-            : 'Feature not present on this node';
+          const problem = unreachableNodes.get(node.name);
+          const reason = !problem
+            ? 'Feature not present on this node'
+            : problem.signatureRejected
+              ? problem.message
+              : `Node unreachable: ${problem.message}`;
           return <CellRenderer state={{ kind: 'unknown', reason }} warnAfterDays={unreadWarningAfterDays} />;
         }
         const canToggleNode = isAdmin || node.role === 'Editor';

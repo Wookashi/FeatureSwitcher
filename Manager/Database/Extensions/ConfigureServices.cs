@@ -31,6 +31,7 @@ public static class ConfigureServices
         services.AddScoped<INodeRepository, NodeRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
+        services.AddScoped<INodeSigningKeyRepository, NodeSigningKeyRepository>();
 
         return services;
     }

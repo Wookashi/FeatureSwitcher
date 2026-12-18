@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Wookashi.FeatureSwitcher.Node.Api.Security;
 
 namespace Wookashi.FeatureSwitcher.Node.Api.HealthChecks;
 
@@ -54,6 +55,9 @@ internal static class ConfigurationExtensions
             name = nodeName,
             version = AppVersion,
             status = report.Status.ToString(),
+            // Whether this node accepts only requests signed by its Manager; the Manager UI marks nodes
+            // that don't. Absent in nodes older than request signing.
+            managerSignatureRequired = context.RequestServices.GetService<ManagerKeyProvider>()?.IsSignatureRequired ?? false,
             data = data,
             checks = report.Entries.Select(entry => new
             {

@@ -28,3 +28,6 @@ jobs:
 
       - name: Client tests
         run: dotnet test Client/Tests/Client.Implementation.Tests.csproj --logger "console;verbosity=normal"
+
+      - name: Manager tests
+        run: dotnet test Manager/Tests/Manager.Database.Tests.csproj --logger "console;verbosity=normal"

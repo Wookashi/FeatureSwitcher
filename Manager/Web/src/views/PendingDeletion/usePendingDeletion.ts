@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { authFetch } from '../../auth';
+import { authFetch, toApiError } from '../../auth';
 import type {
   DeletionFailure,
   DeletionSummary,
@@ -126,7 +126,7 @@ export function usePendingDeletion(enabled: boolean) {
       }
       return {
         nodeName: '', applicationName, featureName, reason: 'error',
-        message: `HTTP ${resp.status}`,
+        message: (await toApiError(resp)).message,
       };
     },
     []
@@ -144,7 +144,7 @@ export function usePendingDeletion(enabled: boolean) {
       if (resp.status === 404) {
         return { nodeName: '', applicationName, reason: 'not-found' };
       }
-      return { nodeName: '', applicationName, reason: 'error', message: `HTTP ${resp.status}` };
+      return { nodeName: '', applicationName, reason: 'error', message: (await toApiError(resp)).message };
     },
     []
   );

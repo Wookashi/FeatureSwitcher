@@ -1,0 +1,56 @@
+name: Manager-Node compatibility
+
+# Toggles a flag through the Manager in every Manager/Node version mix a user can run during an
+# upgrade (released + candidate both ways, candidate pair) and in the request-signing failure cases
+# (Manager database lost, Node restarted while the Manager is down). See .github/scripts/compat-test.sh.
+on:
+  # Called by the Docker workflows so neither image is released if it breaks the other side.
+  workflow_call:
+    inputs:
+      previous_version:
+        type: string
+        default: "latest"
+        required: false
+  workflow_dispatch:
+    inputs:
+      previous_version:
+        description: "Released version to test against (Docker Hub tag, e.g. 1.3.1)"
+        default: "latest"
+        required: false
+
+jobs:
+  compat-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build candidate Manager image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Manager/Dockerfile
+          push: false
+          load: true
+          tags: featureswitcher-manager:candidate
+
+      - name: Build candidate Node image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Node/Dockerfile
+          push: false
+          load: true
+          tags: featureswitcher-node:candidate
+
+      - name: Toggle flags across versions
+        run: |
+          bash .github/scripts/compat-test.sh \
+            "${{ secrets.DOCKERHUB_USERNAME }}/featureswitcher-manager:${{ inputs.previous_version || 'latest' }}" \
+            featureswitcher-manager:candidate \
+            "${{ secrets.DOCKERHUB_USERNAME }}/featureswitcher-node:${{ inputs.previous_version || 'latest' }}" \
+            featureswitcher-node:candidate
