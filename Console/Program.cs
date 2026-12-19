@@ -64,7 +64,7 @@ static Uri PromptUri(string label, Uri defaultValue)
 }
 
 var applicationName = Prompt("Application name", "TestApp");
-var environmentName = Prompt("Environment name", "Development");
+var environmentName = Prompt("Environment name", "development");
 var environmentNodeAddress = PromptUri("Node address", new Uri("http://localhost:8081"));
 
 var httpClientFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
