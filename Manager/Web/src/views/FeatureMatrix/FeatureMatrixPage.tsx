@@ -210,7 +210,7 @@ function unsignedNodeHint(state: NodeStateDto | undefined): string | null {
     return null;
   }
   return state.managerSignatureRequired === false
-    ? 'Unsigned: this node does not check that requests come from this Manager, so anyone who can reach it can change its flags. Check ManagerSettings__Url on the node.'
+    ? 'Unsigned: ManagerSettings__AllowLegacyManager is on for this node, so anyone who can reach it can change its flags. Turn it off once the Manager is upgraded.'
     : 'Unsigned: this node version does not check that requests come from this Manager, so anyone who can reach it can change its flags. Upgrade the node.';
 }
 

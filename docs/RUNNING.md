@@ -275,19 +275,23 @@ Listens on **5033** (HTTP). Mount a volume at **`/data`** to persist the databas
 | `NodeConfiguration__DiagnosticsInterval` | _(not set — disabled)_ | How often memory/GC statistics are logged, e.g. `00:15:00`; not set or `00:00:00` disables |
 | `NodeConfiguration__UsageFlushInterval` | `00:01:00` | How often buffered flag usage (last-used time, daily read counts) is written to the database |
 | `NodeConfiguration__UsageRetention` | `60.00:00:00` | How long daily read counts are kept; older ones are deleted by the daily sweep. The last read shown in the Manager comes from them, so keep it at least as long as the Manager's `FeatureUsage__UnreadWarningAfter`. `00:00:00` keeps them indefinitely; values below 7 days are raised to 7 |
-| `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service. The node registers there and fetches from it the keys that verify the Manager's requests; when not set, Manager requests are not verified |
+| `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service. The node registers there and fetches from it the keys that verify the Manager's requests; when not set, Manager requests are refused |
 | `ManagerSettings__Username` | _(empty)_ | Manager admin username, for self-registration |
 | `ManagerSettings__Password` | _(empty)_ | Manager admin password, for self-registration |
+| `ManagerSettings__AllowLegacyManager` | `false` | Accept requests without the Manager's signature from a Manager older than request signing. Set it only while upgrading such a Manager; once the node sees the Manager signing, unsigned requests are refused again. Without it, an old Manager — or a node without `ManagerSettings__Url` — cannot change flags on this node |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Hosting environment |
 | `TZ` | `Europe/Warsaw` | Timezone |
 
 Listens on **5216** (HTTP). Health endpoints:
 
-- `GET /health/live` — liveness: answers as long as the node serves requests, without contacting any
-  dependency. Use it for container/orchestrator probes (the image's built-in `HEALTHCHECK` does).
+- `GET /health/live` — liveness: answers as long as the node serves requests. Use it for
+  container/orchestrator probes (the image's built-in `HEALTHCHECK` does). It answers from memory only —
+  no database, no Manager, no network — so a slow dependency can never get a working node restarted.
+  Keep it that way when changing the node: anything that needs I/O belongs in `/health`.
 - `GET /health` — full report including Manager connectivity (`Degraded` while the Manager is
-  unavailable, still HTTP 200). Used by the Manager UI to show node status and version. Don't use it as
-  a liveness probe: the Manager check can take longer than a typical probe timeout.
+  unavailable, still HTTP 200) and `managerSignatureRequired` (whether the node accepts only requests
+  signed by its Manager). Used by the Manager UI to show node status, version and the unsigned-node mark.
+  Don't use it as a liveness probe: the Manager check can take longer than a typical probe timeout.
 
 Mount a volume at **`/data`** to persist the database. Give each node its own volume — see
 "Node responds 503 / logs database busy" below.
@@ -351,11 +355,22 @@ The node refused the Manager's request signature. The node log says why, in a li
 
 The Manager keeps you logged in; only the affected node shows the message.
 
+**After upgrading a node, an older Manager can no longer reach it.**
+The node log says `The Manager does not sign its requests (older version), so this node refuses
+them`. Upgrade the Manager (recommended — always upgrade the Manager first), or set
+`ManagerSettings__AllowLegacyManager=true` on the node until the Manager is upgraded, then remove it.
+
 **Calling a node's API directly answers 401.**
-Endpoints only the Manager uses (listing applications and features, changing a flag state,
-pending deletions) accept only requests signed by the Manager. Change flags through the
-Manager UI or the Manager API. Client endpoints (`POST /applications`, `GET …/state/`) and
-`/health` need no signature.
+Every node endpoint accepts only requests signed by the Manager, except the two the client
+library uses (`POST /applications`, `GET …/state/`) and the health checks (`/health`,
+`/health/live`). Change flags through the Manager UI or the Manager API.
+
+**An application or feature is missing on the node after registration.**
+The node refuses names that break its URLs, like the client library does: empty names, names
+starting or ending with whitespace, and names containing `/ \ ? # %` or control characters.
+An invalid application name refuses the whole registration (HTTP 422); an invalid feature name
+skips only that feature, the others are registered. The node log names the application, the
+feature and the reason. Long names are still accepted and only logged as a warning.
 
 **I want to start completely fresh.**
 `docker-compose down -v` removes the data volumes, wiping users, nodes, and flags. The
@@ -371,6 +386,3 @@ That's a private feed. Run restores with `dotnet restore -p:NuGetAudit=false`.
 - [`README.md`](../README.md) — project overview, roles, flag lifecycle, audit log
 - [`Manager/DOCKERHUB.md`](../Manager/DOCKERHUB.md) — Manager image Docker Hub overview
 - [`Node/DOCKERHUB.md`](../Node/DOCKERHUB.md) — Node image Docker Hub overview
-- [`.claude/CLAUDE.md`](../.claude/CLAUDE.md) — full architecture, API endpoints, and internals
-</content>
-</invoke>

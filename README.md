@@ -103,12 +103,11 @@ If nodes start before setup is completed, they will log an authentication error 
 
 ### Manager → Node request signing
 
-Only the Manager can change flags on a Node. Every request the Manager sends to a Node is signed, and the Node rejects Manager-only requests (listing applications and features, toggling a flag, listing and permanently deleting pending items) that the Manager did not sign. Nothing has to be configured:
+Only the Manager can change flags on a Node. Every request the Manager sends to a Node is signed, and the Node refuses every request without that signature, except the two the client library uses (registering an application, reading a flag state) and the health checks. Nothing has to be configured:
 
 - The Manager creates its signing key (ECDSA P-256) on first start, stores it in its database and replaces it every 30 days by itself.
 - The Node fetches the Manager's public keys from the Manager it already registers with (`ManagerSettings__Url`), stores them in its database and fetches new ones whenever the Manager starts using a key the Node does not know yet. A Node restarted while the Manager is down keeps verifying with the stored keys.
-- Endpoints used by client applications (registering an application, reading a flag state) and `/health` are unchanged.
-- Manager and Nodes can be upgraded in any order. A Node accepts unsigned requests only while its Manager is an older version without signing, and starts requiring signatures as soon as the Manager is upgraded.
+- Upgrade the Manager first. A Node refuses unsigned requests, so a Manager older than request signing loses access to upgraded Nodes. If a Node has to be upgraded first, set `ManagerSettings__AllowLegacyManager=true` on it for the time of the upgrade: it then accepts the old Manager's unsigned requests, requires signatures again as soon as it sees the upgraded Manager, and the Manager UI marks it with an orange open lock until the setting is removed.
 - A signature is valid for one Node name, one request and 5 minutes. Clock differences between the Manager and a Node are corrected automatically.
 
 Signing proves who sent a request, but does not encrypt it. Keep the traffic between the Manager and Nodes on a private network or put it behind HTTPS.

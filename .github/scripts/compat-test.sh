@@ -3,8 +3,9 @@
 # every version mix a user can run during an upgrade, and in the failure cases request signing must
 # survive without anyone doing anything:
 #
-#   1. released Manager  + candidate Node      (Node updated first)
-#      then the Manager is upgraded in place  (the Node starts requiring signatures by itself)
+#   1. released Manager  + candidate Node      (Node updated first): refused by default;
+#      with ManagerSettings__AllowLegacyManager=true it works, and after the Manager is upgraded in
+#      place the Node requires signatures again by itself
 #   2. candidate Manager + released Node       (Manager updated first)
 #   3. candidate Manager + candidate Node      (+ an unsigned request straight to the Node is refused)
 #   4. candidate pair, Manager database lost   (the Manager creates a new signing key; the Node fetches it)
@@ -72,10 +73,12 @@ start_manager() {
   wait_http "${manager_url}/api/auth/setup-required" "${manager}"
 }
 
+# start_node <image> [allow-legacy-manager: true|false]
 start_node() {
   docker rm -f "${node}" >/dev/null 2>&1 || true
   docker run -d --name "${node}" --network "${network}" -p 18092:5216 \
     -v "${node_volume}:/data" \
+    -e "ManagerSettings__AllowLegacyManager=${2:-false}" \
     -e NodeConfiguration__Environment=ci \
     -e "NodeConfiguration__Name=${node_name}" \
     -e "NodeConfiguration__Address=http://${node}:5216" \
@@ -152,11 +155,11 @@ toggle_through_manager() {
 }
 
 fresh_pair() {
-  local manager_image="$1" node_image="$2"
+  local manager_image="$1" node_image="$2" allow_legacy="${3:-false}"
   remove_all
   start_manager "${manager_image}"
   setup_admin
-  start_node "${node_image}"
+  start_node "${node_image}" "${allow_legacy}"
   token="$(login)"
   node_id="$(wait_node_registered "${token}")"
   register_app
@@ -174,8 +177,18 @@ have_image "${released_node}" && released_node_available=true \
   || echo "::warning::Could not pull ${released_node}; skipping candidate Manager + released Node."
 
 if [[ "${released_manager_available}" == "true" ]]; then
-  log "1. Released Manager + candidate Node"
+  log "1. Released Manager + candidate Node: refused without ManagerSettings__AllowLegacyManager"
   fresh_pair "${released_manager}" "${candidate_node}"
+  status="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" \
+    "${manager_url}/api/nodes/${node_id}/applications")"
+  [[ "${status}" != "200" ]] || fail "The candidate node accepted the unsigned released Manager without AllowLegacyManager."
+  docker logs "${node}" 2>&1 | grep -q "Rejected GET /applications" \
+    || fail "The candidate node did not log why it refused the released Manager."
+  echo "Without the flag the candidate node refuses the unsigned released Manager (Manager answered HTTP ${status})."
+  endlog
+
+  log "1a. Released Manager + candidate Node with ManagerSettings__AllowLegacyManager=true"
+  fresh_pair "${released_manager}" "${candidate_node}" true
   toggle_through_manager "${token}" "${node_id}" true
   toggle_through_manager "${token}" "${node_id}" false
   endlog

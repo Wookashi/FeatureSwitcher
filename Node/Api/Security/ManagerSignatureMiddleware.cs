@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Http.Features;
-using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.Extensions.Options;
 using Wookashi.FeatureSwitcher.Node.Abstraction.Database.Dtos;
 using Wookashi.FeatureSwitcher.Node.Api.Configuration;
@@ -8,8 +7,9 @@ using Wookashi.FeatureSwitcher.Node.Api.Configuration;
 namespace Wookashi.FeatureSwitcher.Node.Api.Security;
 
 /// <summary>
-/// Requires a valid Manager signature on every endpoint tagged <see cref="ManagerTag"/> (the
-/// endpoints only the Manager calls). Client endpoints and the health check are not touched.
+/// Requires a valid Manager signature on every endpoint of the node, except those explicitly opened with
+/// <see cref="AllowWithoutManagerSignatureExtensions.AllowWithoutManagerSignature{TBuilder}"/> (client
+/// endpoints and health checks). Secure by default: an endpoint someone forgets to mark stays protected.
 /// <para>
 /// Runs as middleware, not as an endpoint filter, because filters run after model binding has read the
 /// body, and the signature covers the body hash.
@@ -17,7 +17,6 @@ namespace Wookashi.FeatureSwitcher.Node.Api.Security;
 /// </summary>
 internal sealed class ManagerSignatureMiddleware
 {
-    internal const string ManagerTag = "Manager";
     internal const string ClockSkewError = "clock_skew";
 
     /// <summary>Manager requests carry tiny JSON bodies; anything larger is not one of them.</summary>
@@ -45,7 +44,7 @@ internal sealed class ManagerSignatureMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!IsManagerEndpoint(context.GetEndpoint()) || !_keys.IsVerificationEnabled)
+        if (!RequiresManagerSignature(context.GetEndpoint()))
         {
             await _next(context);
             return;
@@ -66,9 +65,8 @@ internal sealed class ManagerSignatureMiddleware
         var token = GetBearerToken(context.Request);
         if (token is null)
         {
-            // Only a Manager that predates signing sends no token; accept it while that is the case.
-            var mode = await _keys.GetModeForUnsignedRequestAsync();
-            return mode == ManagerSignatureMode.Legacy ? ManagerSignatureFailure.None : ManagerSignatureFailure.MissingToken;
+            // Only a Manager that predates signing sends no token; accepted only when explicitly allowed.
+            return await _keys.AcceptsUnsignedRequestAsync() ? ManagerSignatureFailure.None : ManagerSignatureFailure.MissingToken;
         }
 
         if (!ManagerSignatureVerifier.TryParse(token, out var parsed))
@@ -114,9 +112,12 @@ internal sealed class ManagerSignatureMiddleware
             .ExecuteAsync(context);
     }
 
-    internal static bool IsManagerEndpoint(Endpoint? endpoint) =>
-        endpoint?.Metadata.GetOrderedMetadata<ITagsMetadata>()
-            .Any(m => m.Tags.Contains(ManagerTag, StringComparer.Ordinal)) == true;
+    /// <summary>
+    /// Every endpoint requires the signature unless it carries <see cref="AllowWithoutManagerSignatureMetadata"/>.
+    /// A request that matched no endpoint has nothing to protect (it ends in 404).
+    /// </summary>
+    internal static bool RequiresManagerSignature(Endpoint? endpoint) =>
+        endpoint is not null && endpoint.Metadata.GetMetadata<AllowWithoutManagerSignatureMetadata>() is null;
 
     private static string? GetBearerToken(HttpRequest request)
     {

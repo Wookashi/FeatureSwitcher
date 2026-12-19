@@ -10,9 +10,14 @@ internal sealed class ManagerKeyBootstrapHostedService(ManagerKeyProvider keys, 
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!keys.IsVerificationEnabled)
+        if (keys.AllowLegacyManager)
         {
-            logger.LogWarning("ManagerSettings:Url is not set; requests to the Manager endpoints are not verified");
+            logger.LogWarning("ManagerSettings:AllowLegacyManager is on: requests without the Manager's signature are accepted while the Manager does not sign. Turn it off once the Manager is upgraded");
+        }
+
+        if (!keys.CanFetchKeys)
+        {
+            logger.LogError("ManagerSettings:Url is not set, so the Manager's signing keys cannot be fetched and requests to the Manager endpoints are refused");
             return;
         }
 

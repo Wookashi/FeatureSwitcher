@@ -63,19 +63,20 @@ internal sealed class ManagerKeyProvider
         _timeProvider = timeProvider;
         _logger = logger;
         _keysUrl = BuildKeysUrl(managerSettings.Value.Url);
+        AllowLegacyManager = managerSettings.Value.AllowLegacyManager;
     }
 
-    /// <summary>
-    /// False when no Manager URL is configured: such a node cannot learn any key, so it does not verify
-    /// (as before signing existed) instead of rejecting every Manager request.
-    /// </summary>
-    public bool IsVerificationEnabled => _keysUrl is not null;
+    /// <summary>False when no Manager URL is configured: no key can be learned, so no signature can be verified.</summary>
+    public bool CanFetchKeys => _keysUrl is not null;
+
+    /// <summary><c>ManagerSettings:AllowLegacyManager</c>: unsigned requests from a non-signing Manager are accepted.</summary>
+    public bool AllowLegacyManager { get; }
 
     /// <summary>
-    /// True when Manager requests without a valid signature are rejected: verification is enabled and
-    /// the Manager is not known to be an older version without signing.
+    /// True when Manager requests without a valid signature are rejected: always, unless
+    /// <see cref="AllowLegacyManager"/> is on and the Manager has not been seen signing.
     /// </summary>
-    public bool IsSignatureRequired => IsVerificationEnabled && Mode != ManagerSignatureMode.Legacy;
+    public bool IsSignatureRequired => !AllowLegacyManager || Mode == ManagerSignatureMode.Signing;
 
     public ManagerSignatureMode Mode
     {
@@ -100,14 +101,20 @@ internal sealed class ManagerKeyProvider
     }
 
     /// <summary>
-    /// The mode to apply to a request that came without a token. Re-checked now and then (see
-    /// <see cref="UnsignedRecheckInterval"/>) so a node notices a Manager that stopped signing.
+    /// Whether a request that came without a token is accepted: only with <see cref="AllowLegacyManager"/>
+    /// on and while the Manager is not known to sign. With the flag on, the Manager is re-checked now and
+    /// then (see <see cref="UnsignedRecheckInterval"/>); with it off, nothing is fetched.
     /// </summary>
-    public async Task<ManagerSignatureMode> GetModeForUnsignedRequestAsync()
+    public async Task<bool> AcceptsUnsignedRequestAsync()
     {
+        if (!AllowLegacyManager)
+        {
+            return false;
+        }
+
         EnsureLoaded();
         await RefreshAsync(RefreshKind.UnsignedRecheck, _timeProvider.GetUtcNow());
-        return _state.Mode;
+        return _state.Mode != ManagerSignatureMode.Signing;
     }
 
     /// <summary>Loads the stored state (once) and fetches the Manager's keys; used at startup.</summary>
@@ -195,6 +202,13 @@ internal sealed class ManagerKeyProvider
         {
             _logger.LogWarning("Manager at {Url} not reachable for its signing keys ({Error}); keeping the known keys",
                 _keysUrl, ex.Message);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // Anything unexpected must not fail the Manager request that triggered the fetch: the node
+            // keeps verifying with the keys it knows, exactly as when the Manager is unreachable.
+            _logger.LogError(ex, "Fetching Manager signing keys from {Url} failed unexpectedly; keeping the known keys", _keysUrl);
             return null;
         }
     }
@@ -291,9 +305,13 @@ internal sealed class ManagerKeyProvider
     {
         if (previous.Mode != current.Mode)
         {
-            if (current.Mode == ManagerSignatureMode.Legacy)
+            if (current.Mode == ManagerSignatureMode.Legacy && AllowLegacyManager)
             {
-                _logger.LogWarning("The Manager does not sign its requests (older version); requests without a signature are accepted until it is upgraded");
+                _logger.LogWarning("The Manager does not sign its requests (older version); ManagerSettings:AllowLegacyManager is on, so requests without a signature are accepted until it is upgraded");
+            }
+            else if (current.Mode == ManagerSignatureMode.Legacy)
+            {
+                _logger.LogError("The Manager does not sign its requests (older version), so this node refuses them. Upgrade the Manager, or set ManagerSettings:AllowLegacyManager=true on this node for the time of the upgrade");
             }
             else
             {

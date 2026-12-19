@@ -149,7 +149,8 @@ if (dbConnectionString != string.Empty)
 
 app.UseHttpsRedirection();
 
-// Endpoints tagged "Manager" accept only requests signed by this node's Manager (keys fetched from it).
+// Every endpoint accepts only requests signed by this node's Manager (keys fetched from it), except those
+// opened with .AllowWithoutManagerSignature() — client endpoints and health checks.
 app.UseManagerSignature();
 
 app.UseHealthCheck(
@@ -173,8 +174,40 @@ app.MapPost("/applications",
                     statusCode: StatusCodes.Status422UnprocessableEntity);
             }
 
+            // Names that break the node's URLs are refused, as the client does. An invalid application
+            // name refuses the whole registration (none of its flags could be read); an invalid feature
+            // name skips only that feature, so one bad flag does not stop an application from starting.
+            var appNameProblem = NameRules.WhyInvalid(registerModel.AppName);
+            if (appNameProblem is not null)
+            {
+                logger.LogError(
+                    "Registration refused: the application name '{AppName}' {Problem}. Nothing was registered; rename the application ({Hint})",
+                    NameRules.ForLog(registerModel.AppName), appNameProblem, NameRules.AllowedHint);
+                return Results.Problem(
+                    title: "Invalid application name",
+                    detail: $"The application name {appNameProblem}; {NameRules.AllowedHint}. Nothing was registered.",
+                    statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+
+            var validFeatures = new List<RegisterFeatureStateModel>();
+            var rejectedFeatures = new List<object>();
+            foreach (var feature in registerModel.Features ?? [])
+            {
+                var featureNameProblem = NameRules.WhyInvalid(feature.FeatureName);
+                if (featureNameProblem is null)
+                {
+                    validFeatures.Add(feature);
+                    continue;
+                }
+
+                logger.LogError(
+                    "App {AppName}: feature '{FeatureName}' was not registered because its name {Problem}. The application's other features were registered; rename this feature in the application ({Hint})",
+                    registerModel.AppName, NameRules.ForLog(feature.FeatureName), featureNameProblem, NameRules.AllowedHint);
+                rejectedFeatures.Add(new { featureName = feature.FeatureName, reason = $"The name {featureNameProblem}." });
+            }
+
             var featureService = new FeatureService(featureRepository);
-            var adjustments = featureService.RegisterApplication(new ApplicationDto(registerModel.AppName), registerModel.Features ?? []);
+            var adjustments = featureService.RegisterApplication(new ApplicationDto(registerModel.AppName), validFeatures);
             foreach (var (featureName, problems) in adjustments)
             {
                 logger.LogWarning(
@@ -184,7 +217,7 @@ app.MapPost("/applications",
 
             // Long names are accepted (existing flags must keep working, and nodes are upgraded
             // independently of clients); the warning reaches teams using clients without their own check.
-            var longNames = FeatureService.NamesOverRecommendedLength(registerModel.AppName, registerModel.Features ?? []);
+            var longNames = FeatureService.NamesOverRecommendedLength(registerModel.AppName, validFeatures);
             if (longNames.Count > 0)
             {
                 logger.LogWarning(
@@ -193,13 +226,23 @@ app.MapPost("/applications",
                     registerModel.AppName, FeatureService.RecommendedNameMaxLength, string.Join("; ", longNames));
             }
 
+            if (rejectedFeatures.Count > 0)
+            {
+                logger.LogWarning("App {AppName} registered with {Registered} feature(s); {Rejected} feature(s) skipped because of invalid names",
+                    registerModel.AppName, validFeatures.Count, rejectedFeatures.Count);
+                // Additive body: clients that ignore it keep working; newer ones can report the skipped features.
+                return Results.Created((string?)null, new { rejectedFeatures });
+            }
+
             logger.LogInformation("App {AppName} registered successfully", registerModel.AppName);
             return Results.Created();
         })
     .WithDescription("Used to register application by app client. Adds or updates app data in node database.")
     .WithTags("Client")
+    .AllowWithoutManagerSignature()
     .Produces(StatusCodes.Status201Created)
-    .ProducesProblem(StatusCodes.Status409Conflict);
+    .ProducesProblem(StatusCodes.Status409Conflict)
+    .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
 app.MapGet("/applications", (IFeatureRepository featureRepository) =>
     {
@@ -258,6 +301,7 @@ app.MapGet("/applications/{applicationName}/features/{featureName}/state/", (str
     })
     .WithDescription("Used to check flag state on client.")
     .WithTags("Client")
+    .AllowWithoutManagerSignature()
     .Produces(StatusCodes.Status200OK)
     .ProducesProblem(StatusCodes.Status400BadRequest);
 

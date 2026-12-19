@@ -17,10 +17,11 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     private readonly FakeManager _manager = new();
     private NodeAppFactory? _factory;
 
-    private HttpClient CreateNode(ManagerBehavior behavior = ManagerBehavior.Keys, string? managerUrl = NodeAppFactory.ManagerUrl)
+    private HttpClient CreateNode(ManagerBehavior behavior = ManagerBehavior.Keys, string? managerUrl = NodeAppFactory.ManagerUrl,
+        bool allowLegacyManager = false)
     {
         _manager.Behavior = behavior;
-        _factory = new NodeAppFactory(_manager, managerUrl);
+        _factory = new NodeAppFactory(_manager, managerUrl, allowLegacyManager);
         return _factory.CreateClient();
     }
 
@@ -180,9 +181,24 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     [Theory]
     [InlineData(ManagerBehavior.NotFound)]
     [InlineData(ManagerBehavior.SpaFallback)]
-    internal async Task OldManager_WithoutKeysEndpoint_KeepsWorkingUnsigned(ManagerBehavior oldManager)
+    internal async Task OldManager_IsRefused_ByDefault(ManagerBehavior oldManager)
     {
         var node = CreateNode(oldManager);
+        await RegisterApp(node);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await node.GetAsync("/applications")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await node.PutAsJsonAsync("/applications/My%20App/features/f1", new { State = true })).StatusCode);
+        Assert.False(await GetState(node));
+        // Without the flag an unsigned request is refused outright; nothing is fetched for it.
+        Assert.Empty(_factory!.Handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(ManagerBehavior.NotFound)]
+    [InlineData(ManagerBehavior.SpaFallback)]
+    internal async Task OldManager_KeepsWorkingUnsigned_WhenAllowLegacyManagerIsOn(ManagerBehavior oldManager)
+    {
+        var node = CreateNode(oldManager, allowLegacyManager: true);
         await RegisterApp(node);
 
         Assert.Equal(HttpStatusCode.OK, (await node.GetAsync("/applications")).StatusCode);
@@ -191,9 +207,9 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task UpgradedManager_IsNoticed_AndUnsignedRequestsStop()
+    public async Task UpgradedManager_IsNoticed_AndUnsignedRequestsStop_EvenWithAllowLegacyManager()
     {
-        var node = CreateNode(ManagerBehavior.NotFound);
+        var node = CreateNode(ManagerBehavior.NotFound, allowLegacyManager: true);
         Assert.Equal(HttpStatusCode.OK, (await node.GetAsync("/applications")).StatusCode);
 
         _manager.Behavior = ManagerBehavior.Keys;
@@ -201,6 +217,20 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
         // The first signed request teaches the node the keys (unknown key id → fetch).
         Assert.Equal(HttpStatusCode.OK, (await node.SendAsync(SignedGet())).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await node.GetAsync("/applications")).StatusCode);
+    }
+
+    [Fact]
+    public async Task SigningManager_StaysRequired_WhenItsKeysEndpointLaterAnswers404()
+    {
+        // A proxy or a deployment in progress answering 404 must not open the node.
+        var node = CreateNode();
+        Assert.Equal(HttpStatusCode.OK, (await node.SendAsync(SignedGet())).StatusCode);
+
+        _manager.Behavior = ManagerBehavior.NotFound;
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await node.GetAsync("/applications")).StatusCode);
+        }
     }
 
     [Fact]
@@ -218,12 +248,21 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task NoManagerUrl_NothingIsVerified()
+    public async Task NoManagerUrl_ManagerRequestsAreRefused_ByDefault()
     {
         var node = CreateNode(managerUrl: null);
 
-        Assert.Equal(HttpStatusCode.OK, (await node.GetAsync("/applications")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await node.GetAsync("/applications")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await node.SendAsync(SignedGet())).StatusCode);
         Assert.Empty(_factory!.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task NoManagerUrl_UnsignedRequestsAccepted_WhenAllowLegacyManagerIsOn()
+    {
+        var node = CreateNode(managerUrl: null, allowLegacyManager: true);
+
+        Assert.Equal(HttpStatusCode.OK, (await node.GetAsync("/applications")).StatusCode);
     }
 
     [Fact]
@@ -246,28 +285,33 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
         var node = CreateNode();
         await node.SendAsync(SignedGet());
 
-        var health = await node.GetFromJsonAsync<JsonElement>("/health/live");
+        var health = await node.GetFromJsonAsync<JsonElement>("/health");
 
         Assert.True(health.GetProperty("managerSignatureRequired").GetBoolean());
     }
 
-    [Fact]
-    public async Task Health_ReportsSignatureNotRequired_ForOldManager()
+    [Theory]
+    [InlineData(ManagerBehavior.SpaFallback, NodeAppFactory.ManagerUrl)]
+    [InlineData(ManagerBehavior.Keys, null)]
+    internal async Task Health_ReportsSignatureRequired_ByDefault_EvenWithoutASigningManager(ManagerBehavior behavior, string? managerUrl)
     {
-        var node = CreateNode(ManagerBehavior.SpaFallback);
+        var node = CreateNode(behavior, managerUrl);
         await node.GetAsync("/applications");
 
-        var health = await node.GetFromJsonAsync<JsonElement>("/health/live");
+        var health = await node.GetFromJsonAsync<JsonElement>("/health");
 
-        Assert.False(health.GetProperty("managerSignatureRequired").GetBoolean());
+        Assert.True(health.GetProperty("managerSignatureRequired").GetBoolean());
     }
 
-    [Fact]
-    public async Task Health_ReportsSignatureNotRequired_WithoutManagerUrl()
+    [Theory]
+    [InlineData(ManagerBehavior.SpaFallback, NodeAppFactory.ManagerUrl)]
+    [InlineData(ManagerBehavior.Keys, null)]
+    internal async Task Health_ReportsSignatureNotRequired_WithAllowLegacyManager_AndNoSigningManager(ManagerBehavior behavior, string? managerUrl)
     {
-        var node = CreateNode(managerUrl: null);
+        var node = CreateNode(behavior, managerUrl, allowLegacyManager: true);
+        await node.GetAsync("/applications");
 
-        var health = await node.GetFromJsonAsync<JsonElement>("/health/live");
+        var health = await node.GetFromJsonAsync<JsonElement>("/health");
 
         Assert.False(health.GetProperty("managerSignatureRequired").GetBoolean());
     }

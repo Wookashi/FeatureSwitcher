@@ -28,7 +28,7 @@ public sealed class ManagerKeyProviderRestartTests : IDisposable
         }
 
         return new ManagerKeyProvider(
-            Options.Create(new ManagerSettings { Url = NodeAppFactory.ManagerUrl }),
+            Options.Create(new ManagerSettings { Url = NodeAppFactory.ManagerUrl, AllowLegacyManager = true }),
             new FakeManagerHttpClientFactory(new FakeManagerHandler(_manager)),
             provider.GetRequiredService<IServiceScopeFactory>(),
             TimeProvider.System,
@@ -58,7 +58,8 @@ public sealed class ManagerKeyProviderRestartTests : IDisposable
         var restarted = StartNode();
         await restarted.InitializeAsync();
 
-        Assert.Equal(ManagerSignatureMode.Legacy, await restarted.GetModeForUnsignedRequestAsync());
+        Assert.Equal(ManagerSignatureMode.Legacy, restarted.Mode);
+        Assert.True(await restarted.AcceptsUnsignedRequestAsync());
     }
 
     public void Dispose()

@@ -41,6 +41,8 @@ docker run -d \
 >
 > Flag changes are accepted only when signed by that Manager. The Node fetches the
 > Manager's public keys from `ManagerSettings__Url` by itself; there is nothing to configure.
+> Upgrade the Manager before the Nodes; a Manager older than request signing is refused unless
+> `ManagerSettings__AllowLegacyManager=true` is set on the Node for the time of the upgrade.
 
 ## Configuration
 
@@ -56,6 +58,7 @@ docker run -d \
 | `NodeConfiguration__UsageFlushInterval` | `00:01:00` | How often buffered flag usage (last-used time, daily read counts) is written to the database |
 | `NodeConfiguration__UsageRetention` | `60.00:00:00` | How long daily read counts are kept; older ones are deleted by the daily sweep. The last read shown in the Manager comes from them, so keep it at least as long as the Manager's `FeatureUsage__UnreadWarningAfter`. `00:00:00` keeps them indefinitely; values below 7 days are raised to 7 |
 | `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service; also where the Node fetches the keys that verify the Manager's requests |
+| `ManagerSettings__AllowLegacyManager` | `false` | Accept unsigned requests from a Manager older than request signing, only for the time of its upgrade |
 | `ManagerSettings__Username` | _(empty)_ | Manager admin username for self-registration |
 | `ManagerSettings__Password` | _(empty)_ | Manager admin password for self-registration |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Hosting environment |

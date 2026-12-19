@@ -136,9 +136,14 @@ internal sealed class NodeAppFactory : WebApplicationFactory<Program>
     public const string ManagerUrl = "http://manager.test/";
 
     private readonly string? _managerUrl;
+    private readonly bool _allowLegacyManager;
+    private readonly Action<IServiceCollection>? _configureServices;
 
-    public NodeAppFactory(FakeManager manager, string? managerUrl = ManagerUrl)
+    public NodeAppFactory(FakeManager manager, string? managerUrl = ManagerUrl, bool allowLegacyManager = false,
+        Action<IServiceCollection>? configureServices = null)
     {
+        _allowLegacyManager = allowLegacyManager;
+        _configureServices = configureServices;
         Manager = manager;
         Handler = new FakeManagerHandler(manager);
         _managerUrl = managerUrl;
@@ -154,12 +159,14 @@ internal sealed class NodeAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("NodeConfiguration:Name", NodeName);
         builder.UseSetting("NodeConfiguration:Environment", "Test");
         builder.UseSetting("ManagerSettings:Url", _managerUrl ?? string.Empty);
+        builder.UseSetting("ManagerSettings:AllowLegacyManager", _allowLegacyManager ? "true" : "false");
         // appsettings.json points at /data; every node under test gets its own SQLite file instead.
         builder.UseSetting("NodeConfiguration:ConnectionString", $"Data Source={DbPath}");
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IHostedService>();
             services.AddSingleton<IHttpClientFactory>(new FakeManagerHttpClientFactory(Handler));
+            _configureServices?.Invoke(services);
         });
     }
 }
