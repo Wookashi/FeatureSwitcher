@@ -197,4 +197,14 @@ public class FeatureSwitcherBasicClientConfigurationTests
 
         Assert.Equal(TimeSpan.FromSeconds(60), config.CircuitBreakDuration);
     }
+
+    [Fact]
+    public void Constructor_DefaultsAllowLegacyApplicationNameToFalse()
+    {
+        var config = new FeatureSwitcherBasicClientConfiguration("App", "Env", new Uri("http://localhost/"));
+
+#pragma warning disable CS0618 // the obsolete option is the subject of this test
+        Assert.False(config.AllowLegacyApplicationName);
+#pragma warning restore CS0618
+    }
 }

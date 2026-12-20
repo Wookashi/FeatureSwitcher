@@ -208,4 +208,39 @@ public class ConfigureServicesExtensionsTests
 
         Assert.NotNull(manager);
     }
+
+    [Fact]
+    public void AddFeatureFlags_ApplicationNameOutsideFormat_ThrowsWhenResolved()
+    {
+        var services = new ServiceCollection();
+        RegisterMockHttpClientFactory(services, new Mock<HttpMessageHandler>(MockBehavior.Strict));
+
+        services.AddFeatureFlags(
+            new FeatureSwitcherBasicClientConfiguration("Sklep internetowy", EnvironmentName, new Uri(NodeAddress)),
+            [new FeatureStateModel("Flag")]);
+        using var provider = services.BuildServiceProvider();
+
+        var ex = Assert.Throws<ArgumentException>(() => provider.GetRequiredService<IFeatureManager>());
+        Assert.Contains("AllowLegacyApplicationName", ex.Message);
+    }
+
+    [Fact]
+    public void AddFeatureFlags_AllowLegacyApplicationName_AcceptsNameOutsideFormat()
+    {
+        var services = new ServiceCollection();
+        RegisterMockHttpClientFactory(services, new Mock<HttpMessageHandler>(MockBehavior.Strict));
+
+#pragma warning disable CS0618 // the obsolete option is the subject of this test
+        var configuration = new FeatureSwitcherBasicClientConfiguration("Sklep internetowy", EnvironmentName, new Uri(NodeAddress))
+        {
+            AllowLegacyApplicationName = true,
+        };
+        Assert.True(configuration.AllowLegacyApplicationName);
+#pragma warning restore CS0618
+
+        services.AddFeatureFlags(configuration, [new FeatureStateModel("Flag")]);
+        using var provider = services.BuildServiceProvider();
+
+        Assert.NotNull(provider.GetRequiredService<IFeatureManager>());
+    }
 }

@@ -56,6 +56,7 @@ public static class ConfigureServicesExtensions
             var httpClientFactory = serviceProvider.GetRequiredService<IHttpClientFactory>();
             var logger = serviceProvider.GetService<ILogger<FeatureManager>>();
 
+            // Only the built-in configuration can carry the legacy application-name exception.
             return new FeatureManager(
                 configuration.ApplicationName,
                 configuration.EnvironmentName,
@@ -64,7 +65,8 @@ public static class ConfigureServicesExtensions
                 httpClientFactory,
                 logger,
                 configuration.RequestTimeout,
-                configuration.CircuitBreakDuration);
+                configuration.CircuitBreakDuration,
+                allowLegacyApplicationName: configuration is FeatureSwitcherBasicClientConfiguration { LegacyApplicationNameAllowed: true });
         });
 
         services.AddSingleton<IFeatureManager>(sp => sp.GetRequiredService<FeatureManager>());

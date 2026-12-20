@@ -107,10 +107,16 @@ public class FeatureStateModelTests
     }
 
     [Fact]
-    public void Constructor_AcceptsSpecialCharacters_InName()
+    public void Constructor_AcceptsAllowedSpecialCharacters_InName()
     {
-        var model = new FeatureStateModel("Feature-With_Special.Characters:123");
+        var model = new FeatureStateModel("Feature-With_Special.Characters123");
 
-        Assert.Equal("Feature-With_Special.Characters:123", model.Name);
+        Assert.Equal("Feature-With_Special.Characters123", model.Name);
+    }
+
+    [Fact]
+    public void Constructor_RejectsCharactersOutsideFormat_InName()
+    {
+        Assert.Throws<ArgumentException>(() => new FeatureStateModel("Feature-With_Special.Characters:123"));
     }
 }

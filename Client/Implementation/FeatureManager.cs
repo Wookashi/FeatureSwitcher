@@ -27,7 +27,8 @@ public class FeatureManager : IFeatureManager
     /// </summary>
     internal const string NodeHttpClientName = "FeatureSwitcherNode";
 
-    private readonly List<IFeatureStateModel> _features;
+    // The features with their names as read and checked once at construction; see RegisteredFeature.
+    private readonly List<RegisteredFeature> _features;
     private readonly string _appName;
     private readonly string _environmentName;
     private readonly IHttpClientFactory _httpClientFactory;
@@ -91,9 +92,10 @@ public class FeatureManager : IFeatureManager
     /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
     /// <exception cref="FeatureNameCollisionException">Thrown when feature names are not unique.</exception>
     /// <exception cref="ArgumentException">
-    /// Thrown when the application name or a feature name breaks the required rules of <see cref="NameLimits"/>,
-    /// or when the details of a feature (<see cref="IFeatureDetails"/>) exceed <see cref="FeatureDetailsLimits"/>.
-    /// Names that only miss the recommended format are logged as a warning.
+    /// Thrown when the application name or a feature name is outside the required format of
+    /// <see cref="NameLimits"/> (feature names created with <see cref="FeatureStateModel.WithLegacyName"/>
+    /// only have to keep the URL-safe rules), or when the details of a feature (<see cref="IFeatureDetails"/>)
+    /// exceed <see cref="FeatureDetailsLimits"/>.
     /// </exception>
     public FeatureManager(
         string applicationName,
@@ -104,6 +106,48 @@ public class FeatureManager : IFeatureManager
         ILogger<FeatureManager>? logger = null,
         TimeSpan? requestTimeout = null,
         TimeSpan? circuitBreakDuration = null)
+        : this(applicationName, environmentName, nodeAddress, features, httpClientFactory, logger,
+            requestTimeout, circuitBreakDuration, allowLegacyApplicationName: false)
+    {
+    }
+
+    /// <summary>
+    /// Creates a FeatureManager for an existing application whose name is outside the required format of
+    /// <see cref="NameLimits"/>, so its flags keep their states on the Node. Every use is a compiler warning
+    /// (CS0618) and the client logs the name at startup; rename the application when you can — a renamed
+    /// application gets new flags on the Node. The application name still has to keep the URL-safe rules.
+    /// Parameters are the same as in the constructor.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">Thrown when required parameters are null.</exception>
+    /// <exception cref="FeatureNameCollisionException">Thrown when feature names are not unique.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when the application name breaks the URL-safe rules of <see cref="NameLimits"/>, when a feature
+    /// name is outside the required format, or when the details of a feature exceed
+    /// <see cref="FeatureDetailsLimits"/>.
+    /// </exception>
+    [Obsolete(LegacyNames.ApplicationObsoleteMessage)]
+    public static FeatureManager CreateWithLegacyApplicationName(
+        string applicationName,
+        string environmentName,
+        Uri nodeAddress,
+        List<IFeatureStateModel> features,
+        IHttpClientFactory httpClientFactory,
+        ILogger<FeatureManager>? logger = null,
+        TimeSpan? requestTimeout = null,
+        TimeSpan? circuitBreakDuration = null) =>
+        new(applicationName, environmentName, nodeAddress, features, httpClientFactory, logger,
+            requestTimeout, circuitBreakDuration, allowLegacyApplicationName: true);
+
+    internal FeatureManager(
+        string applicationName,
+        string environmentName,
+        Uri nodeAddress,
+        List<IFeatureStateModel> features,
+        IHttpClientFactory httpClientFactory,
+        ILogger<FeatureManager>? logger,
+        TimeSpan? requestTimeout,
+        TimeSpan? circuitBreakDuration,
+        bool allowLegacyApplicationName)
     {
         _appName = applicationName ?? throw new ArgumentNullException(nameof(applicationName));
         _environmentName = environmentName ?? throw new ArgumentNullException(nameof(environmentName));
@@ -118,35 +162,62 @@ public class FeatureManager : IFeatureManager
             throw new ArgumentNullException(nameof(features));
         }
 
-        // Names are part of the Node's URLs: reject the ones that cannot work (custom IFeatureStateModel
-        // implementations bypass FeatureStateModel's check) and warn about the discouraged ones.
+        // Names are part of the Node's URLs: reject the ones that cannot work and the ones outside the
+        // required format (custom IFeatureStateModel implementations bypass FeatureStateModel's check).
+        // Names outside the format pass only through the explicit legacy-name exception and are logged.
         NameValidator.ValidateRequired("Application", applicationName, nameof(applicationName));
-        foreach (var feature in features)
+        if (!allowLegacyApplicationName)
+        {
+            NameValidator.ValidateFormat("Application", applicationName, nameof(applicationName), LegacyNames.ApplicationHint);
+        }
+
+        // Each name is read once and only that value is checked, registered and looked up, so a custom
+        // implementation whose Name changes later cannot send an unchecked name to the Node. The initial
+        // state is read at the same time, so every registration sends the same definition. The list is
+        // copied: features added to the caller's list afterwards are not registered unchecked either.
+        var registered = features
+            .Select(feature => new RegisteredFeature(feature.Name, feature.InitialState, feature))
+            .ToList();
+
+        foreach (var feature in registered)
         {
             NameValidator.ValidateRequired("Feature", feature.Name, nameof(features));
+            if (feature.Model is not FeatureStateModel { HasLegacyName: true })
+            {
+                NameValidator.ValidateFormat(
+                    "Feature",
+                    feature.Name,
+                    nameof(features),
+                    feature.Model is FeatureStateModel ? LegacyNames.FeatureHint : LegacyNames.CustomFeatureHint);
+            }
         }
 
         // Validate feature names are unique
-        if (features.GroupBy(f => f.Name).Any(g => g.Count() > 1))
+        if (registered.GroupBy(f => f.Name).Any(g => g.Count() > 1))
         {
             throw new FeatureNameCollisionException("Feature names must be unique.");
         }
 
-        WarnAboutDiscouragedNames(features);
+        WarnAboutLegacyNames(registered);
 
-        // FeatureStateModel checks its details when they are set; custom IFeatureDetails implementations
-        // are checked here, so an invalid definition fails at startup instead of being sent to the Node.
-        foreach (var feature in features)
+        // Details are read once too, and only that checked copy is sent to the Node: FeatureStateModel
+        // checks them when they are set, custom IFeatureDetails implementations are checked here, so an
+        // invalid definition fails at startup instead of being sent to the Node, and a definition changed
+        // after construction is not sent unchecked.
+        foreach (var feature in registered)
         {
-            if (feature is IFeatureDetails details)
+            if (feature.Model is IFeatureDetails details)
             {
-                FeatureDetailsValidator.ValidateDescription(
-                    feature.Name, FeatureDetailsValidator.NormalizeDescription(details.Description));
-                FeatureDetailsValidator.ValidateLinks(feature.Name, details.Links);
+                var description = FeatureDetailsValidator.NormalizeDescription(details.Description);
+                var links = details.Links?.ToArray();
+                FeatureDetailsValidator.ValidateDescription(feature.Name, description);
+                FeatureDetailsValidator.ValidateLinks(feature.Name, links);
+                feature.Description = description;
+                feature.Links = links ?? [];
             }
         }
 
-        _features = features;
+        _features = registered;
 
         _logger.LogInformation(
             "FeatureManager initialized for app '{AppName}' in environment '{Environment}' targeting node {NodeAddress} with {FeatureCount} feature(s)",
@@ -185,7 +256,7 @@ public class FeatureManager : IFeatureManager
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var feature = _features.FirstOrDefault(f => f.Name == featureName);
+        var feature = _features.FirstOrDefault(f => f.Name == featureName)?.Model;
         if (feature is null)
         {
             _logger.LogWarning("Feature '{FeatureName}' is not registered", featureName);
@@ -323,45 +394,49 @@ public class FeatureManager : IFeatureManager
             _features.Count, _appName, _nodeAddress);
     }
 
-    private void WarnAboutDiscouragedNames(List<IFeatureStateModel> features)
+    /// <summary>
+    /// Logs once at startup the names that passed only through the legacy-name exception, so they can be
+    /// renamed as the flags are retired. Names that follow the format are not listed, even when created
+    /// through the exception.
+    /// </summary>
+    private void WarnAboutLegacyNames(List<RegisteredFeature> features)
     {
-        var discouraged = new List<string>();
-        if (NameValidator.RecommendationProblem(_appName) is { } appProblem)
+        var legacy = new List<string>();
+        if (NameValidator.FormatProblem(_appName) is { } appProblem)
         {
-            discouraged.Add($"application '{_appName}' ({appProblem})");
+            legacy.Add($"application '{_appName}' ({appProblem})");
         }
 
         foreach (var feature in features)
         {
-            if (NameValidator.RecommendationProblem(feature.Name) is { } problem)
+            if (NameValidator.FormatProblem(feature.Name) is { } problem)
             {
-                discouraged.Add($"feature '{feature.Name}' ({problem})");
+                legacy.Add($"feature '{feature.Name}' ({problem})");
             }
         }
 
-        if (discouraged.Count > 0)
+        if (legacy.Count > 0)
         {
             _logger.LogWarning(
-                "{Count} name(s) don't follow the recommended format: at most {RecommendedMaxLength} characters, " +
-                "ASCII letters, digits, '_', '-' and '.', starting with a letter. They work for now, but the next " +
-                "major version of the client will reject them; use shorter names for new features and put details " +
-                "in the description. Names: {Names}",
-                discouraged.Count, NameLimits.RecommendedMaxLength, string.Join("; ", discouraged));
+                "{Count} name(s) are outside the required format ({Format}) and work only through the legacy-name " +
+                "exception (FeatureStateModel.WithLegacyName, AllowLegacyApplicationName). They will stop working " +
+                "in a future major version of the client; rename them as the flags are retired — a renamed flag is " +
+                "a new flag on the Node. Names: {Names}",
+                legacy.Count, NameValidator.FormatDescription, string.Join("; ", legacy));
         }
     }
 
-    private static AppRegistrationModel.RegisterFeatureStateModel CreateRegistrationFeature(IFeatureStateModel feature)
+    private static AppRegistrationModel.RegisterFeatureStateModel CreateRegistrationFeature(RegisteredFeature feature)
     {
-        var model = new AppRegistrationModel.RegisterFeatureStateModel(feature.Name, feature.InitialState);
-        if (feature is IFeatureDetails details)
+        var model = new AppRegistrationModel.RegisterFeatureStateModel(feature.Name, feature.InitialState)
         {
-            model.Description = FeatureDetailsValidator.NormalizeDescription(details.Description);
-            if (details.Links is { Count: > 0 } links)
-            {
-                model.Links = links
-                    .Select(l => new AppRegistrationModel.RegisterFeatureLinkModel(l.Url.AbsoluteUri, l.Title))
-                    .ToList();
-            }
+            Description = feature.Description,
+        };
+        if (feature.Links.Count > 0)
+        {
+            model.Links = feature.Links
+                .Select(l => new AppRegistrationModel.RegisterFeatureLinkModel(l.Url.AbsoluteUri, l.Title))
+                .ToList();
         }
 
         return model;
@@ -459,5 +534,25 @@ public class FeatureManager : IFeatureManager
     private void CloseCircuit()
     {
         Interlocked.Exchange(ref _circuitOpenUntilTicks, 0);
+    }
+
+    /// <summary>
+    /// A managed feature with its name, initial state and details as read and checked at construction.
+    /// Registration and lookups use these values, never <see cref="IFeatureStateModel.Name"/>,
+    /// <see cref="IFeatureStateModel.InitialState"/> or <see cref="IFeatureDetails"/> again.
+    /// </summary>
+    private sealed class RegisteredFeature(string name, bool initialState, IFeatureStateModel model)
+    {
+        public string Name { get; } = name;
+
+        public bool InitialState { get; } = initialState;
+
+        public IFeatureStateModel Model { get; } = model;
+
+        /// <summary>Normalized, checked description; <c>null</c> when none or not an <see cref="IFeatureDetails"/>.</summary>
+        public string? Description { get; set; }
+
+        /// <summary>Checked copy of the links; empty when none or not an <see cref="IFeatureDetails"/>.</summary>
+        public IReadOnlyList<FeatureLink> Links { get; set; } = [];
     }
 }

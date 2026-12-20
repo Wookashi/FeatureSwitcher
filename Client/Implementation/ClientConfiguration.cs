@@ -39,4 +39,33 @@ public sealed class FeatureSwitcherBasicClientConfiguration(
 
     /// <inheritdoc />
     public TimeSpan CircuitBreakDuration { get; } = circuitBreakDuration ?? TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Accepts an <see cref="ApplicationName"/> outside the required format of
+    /// <see cref="Abstraction.Models.NameLimits"/> for an existing application, so its flags keep their
+    /// states on the Node. Every use is a compiler warning (CS0618) and the client logs the name at startup;
+    /// rename the application when you can — a renamed application gets new flags on the Node. The name still
+    /// has to keep the URL-safe rules. Defaults to <c>false</c>.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// #pragma warning disable CS0618 // existing application, rename when possible
+    /// var configuration = new FeatureSwitcherBasicClientConfiguration("Sklep internetowy", "production", nodeAddress)
+    /// {
+    ///     AllowLegacyApplicationName = true,
+    /// };
+    /// #pragma warning restore CS0618
+    /// </code>
+    /// </example>
+    [Obsolete(LegacyNames.ApplicationObsoleteMessage)]
+    public bool AllowLegacyApplicationName
+    {
+        get => LegacyApplicationNameAllowed;
+        set => LegacyApplicationNameAllowed = value;
+    }
+
+    /// <summary>
+    /// Value of <see cref="AllowLegacyApplicationName"/>, read by the client without the obsolete warning.
+    /// </summary>
+    internal bool LegacyApplicationNameAllowed { get; private set; }
 }

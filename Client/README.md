@@ -104,12 +104,19 @@ if (await featureManager.IsFeatureEnabledAsync("DarkMode"))
 Names are part of the Node's URLs and are shown in the Manager's feature matrix, so keep them short and
 URL-safe; put the explanation in the [description](#describing-features).
 
-**Recommended** (the next major version will require it): at most **50 characters**, ASCII letters,
-digits, `_`, `-` and `.`, starting with a letter — for example `NewCheckout`, `billing.retry-v2`.
-Names that don't follow it (longer, with diacritics, spaces or other characters) keep working; the
-client logs one warning at startup listing them, so they can be replaced as the flags are retired.
+**Required format** (since 2.0): at most **50 characters**, ASCII letters, digits, `_`, `-` and `.`,
+starting with a letter — for example `NewCheckout`, `billing.retry-v2`. A name outside it (longer, with
+diacritics, spaces or other characters) throws `ArgumentException` when the feature or the
+`FeatureManager` is created:
 
-**Required** (checked when the feature or the `FeatureManager` is created, throws `ArgumentException`):
+```
+Feature name 'Płatności' doesn't follow the required format (contains 'ł'): at most 50 characters,
+ASCII letters, digits, '_', '-' and '.', starting with a letter. Use a shorter name and put details in the
+feature description. To keep the name of an existing flag (a renamed flag is a new flag on the Node, starting
+from its initial state), create it with FeatureStateModel.WithLegacyName(...).
+```
+
+**Always** (legacy names included; checked at the same moment, throws `ArgumentException`):
 
 | Rule | Why |
 |------|-----|
@@ -117,7 +124,54 @@ client logs one warning at startup listing them, so they can be replaced as the 
 | at most **100 characters** | the Node's database limit |
 | none of `/ \ ? # %` or control characters | they break the Node's URLs; the flag could not be read and silently kept its cached state |
 
-The same rules apply to the application name. The limits are available as constants in `NameLimits`.
+The same rules apply to the application name. The limits are available as constants in `NameLimits`
+(`RecommendedMaxLength` = 50, `MaxLength` = 100).
+
+### Existing flags with names outside the format
+
+Renaming a flag creates a new flag on the Node: its state set in the Manager stays with the old name, and
+the new one starts from its `initialState`. So an existing flag can keep its name through an explicit
+exception. It is marked `[Obsolete]`, so every use is a compiler warning (CS0618, an error with
+`TreatWarningsAsErrors`) that has to be suppressed where the flag is defined:
+
+```csharp
+var features = new List<IFeatureStateModel>
+{
+    new FeatureStateModel("NewCheckout", initialState: true),
+#pragma warning disable CS0618 // existing flag, rename when it is retired
+    FeatureStateModel.WithLegacyName("Nowy moduł płatności dla klientów biznesowych", initialState: false),
+#pragma warning restore CS0618
+};
+```
+
+For an application name outside the format, set `AllowLegacyApplicationName` on the configuration (or
+create the manager with `FeatureManager.CreateWithLegacyApplicationName(...)`, with the same parameters as
+the constructor):
+
+```csharp
+#pragma warning disable CS0618 // existing application, rename when possible
+var configuration = new FeatureSwitcherBasicClientConfiguration("Sklep internetowy", "production", nodeAddress)
+{
+    AllowLegacyApplicationName = true,
+};
+#pragma warning restore CS0618
+```
+
+The URL-safe rules above still apply to legacy names. At startup the client logs one warning listing the
+names that use the exception, so they can be found and replaced as the flags are retired; `WithLegacyName`
+and `AllowLegacyApplicationName` are also easy to find in the code. A future major version will remove the
+exception. Custom `IFeatureStateModel` and `IFeatureSwitcherBasicClientConfiguration` implementations cannot
+use it: their names must follow the format. `FeatureStateModel` is sealed since 2.0, so every instance goes
+through these checks. The `FeatureManager` reads each feature name once, when it is created: that checked
+name is registered on the Node and used to look the feature up, even if a custom implementation returns a
+different name later, and features added to the list after the manager was created are not registered.
+The initial state is read at the same time, so every registration sends the same value.
+
+**Upgrading from 1.x:** names that 1.x listed in its startup warning ("don't follow the recommended
+format") now throw. Rename the flags you can retire; wrap the others in `WithLegacyName` (and set
+`AllowLegacyApplicationName` for the application name) so they keep their state. Classes deriving from
+`FeatureStateModel` no longer compile: use `FeatureStateModel` itself or implement `IFeatureStateModel`
+(and `IFeatureDetails` for a description and links). The Node and the Manager need no changes.
 
 ## Describing features
 
@@ -167,7 +221,9 @@ often enough; add a title when the URL says little (`new("Runbook", "https://…
 
 Details belong to the application: when several applications register the same flag, each describes
 its own use of it, and the Manager shows them all. They are sent with every registration, so changing
-or removing them in code updates the Manager on the next start. Different environments can show
+or removing them in code updates the Manager on the next start. The `FeatureManager` reads and checks
+them once, when it is created, and sends that copy with every registration; changes made to a feature's
+details afterwards take effect at the next start. Different environments can show
 different details while they run different versions of the application.
 
 ### Limits

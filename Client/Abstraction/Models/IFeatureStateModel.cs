@@ -14,6 +14,8 @@ public interface IFeatureStateModel
 
     /// <summary>
     /// State used when the feature is created on the Node and while the Node has not been reached yet.
+    /// The feature manager reads it once, when it is created, and sends that value with every registration;
+    /// a change afterwards takes effect at the next start.
     /// </summary>
     public bool InitialState { get; }
 

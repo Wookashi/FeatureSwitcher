@@ -5,7 +5,8 @@ namespace Wookashi.FeatureSwitcher.Client.Implementation;
 
 /// <summary>
 /// Default implementation of a feature state.
-/// Use this class to define features that your application will check.
+/// Use this class to define features that your application will check. Sealed since 2.0, so every
+/// instance goes through its name checks; implement <see cref="IFeatureStateModel"/> for a custom type.
 /// </summary>
 /// <example>
 /// <code>
@@ -31,7 +32,7 @@ namespace Wookashi.FeatureSwitcher.Client.Implementation;
 /// };
 /// </code>
 /// </example>
-public class FeatureStateModel : IFeatureStateModel, IFeatureDetails
+public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
 {
     private string? _description;
     private IReadOnlyList<FeatureLink> _links = [];
@@ -93,12 +94,18 @@ public class FeatureStateModel : IFeatureStateModel, IFeatureDetails
     }
 
     /// <summary>
+    /// Whether the feature was created with <see cref="WithLegacyName"/>, so its name may be outside the
+    /// required format.
+    /// </summary>
+    internal bool HasLegacyName { get; }
+
+    /// <summary>
     /// Creates a new feature state.
     /// </summary>
     /// <param name="name">
-    /// Unique name for this feature. Recommended: at most <see cref="NameLimits.RecommendedMaxLength"/>
-    /// characters, ASCII letters, digits, <c>_</c>, <c>-</c> and <c>.</c>, starting with a letter; see
-    /// <see cref="NameLimits"/>.
+    /// Unique name for this feature: at most <see cref="NameLimits.RecommendedMaxLength"/> characters, ASCII
+    /// letters, digits, <c>_</c>, <c>-</c> and <c>.</c>, starting with a letter; see <see cref="NameLimits"/>.
+    /// An existing flag whose name is outside this format can keep it through <see cref="WithLegacyName"/>.
     /// </param>
     /// <param name="initialState">
     /// State used when the current one is not available: when the feature is created on the Node, and when
@@ -107,14 +114,50 @@ public class FeatureStateModel : IFeatureStateModel, IFeatureDetails
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="name"/> is empty, starts or ends with whitespace, is longer than
-    /// <see cref="NameLimits.MaxLength"/> characters or contains characters that break URLs.
+    /// <paramref name="name"/> is outside the required format of <see cref="NameLimits"/>.
     /// </exception>
     public FeatureStateModel(string name, bool initialState = false)
+        : this(name, initialState, legacyName: false)
+    {
+    }
+
+    private FeatureStateModel(string name, bool initialState, bool legacyName)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
         NameValidator.ValidateRequired("Feature", name, nameof(name));
+        if (!legacyName)
+        {
+            NameValidator.ValidateFormat("Feature", name, nameof(name), LegacyNames.FeatureHint);
+        }
+
+        HasLegacyName = legacyName;
         InitialState = initialState;
         CurrentLocalState = initialState;
     }
+
+    /// <summary>
+    /// Creates a feature state for an existing flag whose name is outside the required format (longer than
+    /// <see cref="NameLimits.RecommendedMaxLength"/> characters, with diacritics, spaces or other characters),
+    /// so the flag keeps its name and its state on the Node. Every use is a compiler warning (CS0618) and the
+    /// client logs these names at startup; rename the flag when you can — a renamed flag is a new flag on the
+    /// Node, starting from its initial state. The limits that keep URLs working still apply: at most
+    /// <see cref="NameLimits.MaxLength"/> characters, none of <c>/ \ ? # %</c> or control characters.
+    /// </summary>
+    /// <param name="name">The existing name of the flag.</param>
+    /// <param name="initialState">See <see cref="FeatureStateModel(string, bool)"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="name"/> is empty, starts or ends with whitespace, is longer than
+    /// <see cref="NameLimits.MaxLength"/> characters or contains characters that break URLs.
+    /// </exception>
+    /// <example>
+    /// <code>
+    /// #pragma warning disable CS0618 // existing flag, rename when it is retired
+    /// var feature = FeatureStateModel.WithLegacyName("Nowy moduł płatności dla klientów biznesowych", initialState: false);
+    /// #pragma warning restore CS0618
+    /// </code>
+    /// </example>
+    [Obsolete(LegacyNames.FeatureObsoleteMessage)]
+    public static FeatureStateModel WithLegacyName(string name, bool initialState = false) =>
+        new(name, initialState, legacyName: true);
 }

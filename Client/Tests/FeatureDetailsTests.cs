@@ -327,6 +327,90 @@ public class FeatureDetailsTests
         Assert.False(features[2].TryGetProperty("Links", out _));
     }
 
+    [Fact]
+    public async Task Registration_SendsDetailsCheckedAtConstruction_WhenCustomDetailsChangeLater()
+    {
+        var (handlerMock, bodies) = RecordingHandler();
+        var links = new List<FeatureLink> { "https://wiki.example.com/runbook" };
+        var feature = new MutableCustomFeature("Custom") { Description = "Checked description", Links = links };
+        var manager = CreateFeatureManager([feature], handlerMock);
+
+        feature.Description = new string('d', FeatureDetailsLimits.MaxDescriptionLength + 1);
+        links.Add("https://unchecked.example.com/");
+        feature.Links = Enumerable.Range(0, FeatureDetailsLimits.MaxLinks + 1)
+            .Select(i => (FeatureLink)$"https://unchecked.example.com/{i}")
+            .ToList();
+        await manager.RegisterFeaturesOnNodeAsync();
+
+        using var json = JsonDocument.Parse(bodies.Single());
+        var sent = json.RootElement.GetProperty("Features")[0];
+        Assert.Equal("Checked description", sent.GetProperty("Description").GetString());
+        var sentLinks = sent.GetProperty("Links").EnumerateArray().ToList();
+        Assert.Single(sentLinks);
+        Assert.Equal("https://wiki.example.com/runbook", sentLinks[0].GetProperty("Url").GetString());
+    }
+
+    [Fact]
+    public async Task Registration_SendsDetailsFromConstruction_WhenFeatureStateModelChangesLater()
+    {
+        var (handlerMock, bodies) = RecordingHandler();
+        var feature = new FeatureStateModel("Described") { Description = "Original", Links = ["https://a.example.com/"] };
+        var manager = CreateFeatureManager([feature], handlerMock);
+
+        feature.Description = "Changed after the manager was created";
+        feature.Links = ["https://b.example.com/"];
+        await manager.RegisterFeaturesOnNodeAsync();
+
+        using var json = JsonDocument.Parse(bodies.Single());
+        var sent = json.RootElement.GetProperty("Features")[0];
+        Assert.Equal("Original", sent.GetProperty("Description").GetString());
+        Assert.Equal("https://a.example.com/", sent.GetProperty("Links")[0].GetProperty("Url").GetString());
+    }
+
+    [Fact]
+    public async Task Registration_SendsInitialStateFromConstruction_WhenCustomInitialStateChangesLater()
+    {
+        var (handlerMock, bodies) = RecordingHandler();
+        var feature = new MutableCustomFeature("Custom") { InitialState = false };
+        var manager = CreateFeatureManager([feature], handlerMock);
+
+        feature.InitialState = true;
+        await manager.RegisterFeaturesOnNodeAsync();
+        await manager.RegisterFeaturesOnNodeAsync();
+
+        Assert.Equal(2, bodies.Count);
+        foreach (var body in bodies)
+        {
+            using var json = JsonDocument.Parse(body);
+            Assert.False(json.RootElement.GetProperty("Features")[0].GetProperty("InitialState").GetBoolean());
+        }
+    }
+
+    private static (Mock<HttpMessageHandler> Handler, List<string> Bodies) RecordingHandler()
+    {
+        var bodies = new List<string>();
+        var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        handlerMock
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns(async (HttpRequestMessage request, CancellationToken _) =>
+            {
+                bodies.Add(await request.Content!.ReadAsStringAsync());
+                return new HttpResponseMessage(HttpStatusCode.Created);
+            });
+        return (handlerMock, bodies);
+    }
+
+    // A user-defined feature type whose initial state and details can change after the feature manager was created.
+    private sealed class MutableCustomFeature(string name) : IFeatureStateModel, IFeatureDetails
+    {
+        public string Name { get; } = name;
+        public bool InitialState { get; set; }
+        public bool CurrentLocalState { get; set; }
+        public string? Description { get; set; }
+        public IReadOnlyList<FeatureLink> Links { get; set; } = [];
+    }
+
     private static FeatureManager CreateFeatureManager(List<IFeatureStateModel> features, Mock<HttpMessageHandler> handlerMock)
     {
         var factoryMock = new Mock<IHttpClientFactory>();
