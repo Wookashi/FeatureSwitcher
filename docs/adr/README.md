@@ -28,3 +28,6 @@ A decision that has been accepted is not edited. To change it, write a new ADR a
 | [0001](0001-signed-manager-to-node-requests.md) | Signed Manager-to-Node requests | Accepted | 2026-12-16 |
 | [0002](0002-client-name-format-with-explicit-legacy-opt-in.md) | Client 2.0: required name format with an explicit legacy opt-in | Accepted | 2026-12-20 |
 | [0003](0003-feature-definitions-read-once-at-construction.md) | FeatureManager reads feature definitions once at construction | Accepted | 2026-12-20 |
+| [0004](0004-flags-shared-by-name-on-a-node.md) | Flags are shared by name on a Node | Accepted | 2026-06-10 |
+| [0005](0005-client-keeps-working-when-the-node-is-unavailable.md) | The client keeps working when the Node is unavailable | Accepted | 2026-10-14 |
+| [0006](0006-node-liveness-answers-from-memory-only.md) | Node liveness answers from memory only | Accepted | 2026-10-13 |
