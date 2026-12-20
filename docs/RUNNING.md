@@ -253,8 +253,8 @@ dotnet run --project Console/Console.csproj
 | `Jwt__SecretKey` | _(empty — **required**)_ | HMAC signing key for JWTs, **≥ 32 chars** |
 | `Jwt__Issuer` | `FeatureSwitcher` | JWT issuer |
 | `Jwt__Audience` | `FeatureSwitcher` | JWT audience |
-| `Jwt__ExpirationMinutes` | `30` | Token lifetime in minutes. The web UI renews the token while the user is active, so this is also how long a session survives without activity |
-| `Jwt__MaxSessionMinutes` | `720` | Longest session in minutes, counted from login; renewals stop after that. `0` turns renewal off |
+| `Jwt__ExpirationMinutes` | `30` | Token lifetime in minutes. The web UI renews the token while the user is active, so this is also how long a session survives without activity. Allowed: 1–1440 (24 h) |
+| `Jwt__MaxSessionMinutes` | `720` | Longest session in minutes, counted from login; renewals stop after that. `0` turns renewal off. Allowed: 0–10080 (7 days) |
 | `Database__ConnectionString` | `Data Source=/data/fs_manager.db` | SQLite DB path |
 | `AuditLog__Retention` | `365.00:00:00` | How long audit log entries are kept (`d.hh:mm:ss`); older ones are deleted at startup and daily. `00:00:00` keeps them indefinitely |
 | `FeatureUsage__UnreadWarningAfter` | `45.00:00:00` | After how long without reads a registered feature is reported as unread in the UI (dimmed cell, "Not read" filter, cleanup hint); recently registered features are not reported. `00:00:00` disables the warning. Keep the nodes' `NodeConfiguration__UsageRetention` at least this long |
@@ -319,6 +319,10 @@ account in the Manager. Fix the credentials (or the admin), then restart the nod
 `Jwt__SecretKey` is missing or shorter than 32 characters. Set it to a long random
 string. (Not needed when running locally in the Development environment, which uses a
 dev secret.)
+
+**Manager fails to start with "Invalid JWT settings".**
+`Jwt__ExpirationMinutes` or `Jwt__MaxSessionMinutes` is out of range; the log line names the setting and
+the allowed values. Fix it and start the Manager again.
 
 **Node can't reach the Manager (connection refused).**
 With `docker run`, both containers must be on the same network and `ManagerSettings__Url`

@@ -134,6 +134,17 @@ logger.LogInformation("Unread feature warning: {UnreadWarningAfter}",
     featureUsageSettings.UnreadWarningAfter > TimeSpan.Zero ? $"after {featureUsageSettings.UnreadWarningAfter}" : "disabled");
 logger.LogInformation("================================");
 
+var jwtSettingsErrors = jwtSettings.Validate();
+if (jwtSettingsErrors.Count > 0)
+{
+    foreach (var error in jwtSettingsErrors)
+    {
+        logger.LogCritical("Manager will not start: {Error} Fix the setting and start the Manager again.", error);
+    }
+
+    throw new InvalidOperationException("Invalid JWT settings: " + string.Join(" ", jwtSettingsErrors));
+}
+
 if (dbConnectionString != string.Empty)
 {
     app.MigrateDatabase();
