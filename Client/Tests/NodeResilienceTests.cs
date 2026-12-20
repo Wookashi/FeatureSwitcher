@@ -148,7 +148,8 @@ public class NodeResilienceTests
         var attempts = 0;
         node.Respond = _ => Interlocked.Increment(ref attempts) <= 3 ? Unreachable() : new HttpResponseMessage(HttpStatusCode.Created);
         var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true, retryDelays: [TimeSpan.FromMilliseconds(10)]);
+        manager.UseStatesFromFile(new Dictionary<string, bool>(), DateTimeOffset.UtcNow); // a start without the Node needs states from the file
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true, retryDelays: [TimeSpan.FromMilliseconds(10)]);
 
         await service.StartAsync(CancellationToken.None);
         Assert.False(manager.IsRegistered);
@@ -168,7 +169,8 @@ public class NodeResilienceTests
             ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
             : new HttpResponseMessage(HttpStatusCode.Created);
         var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true, retryDelays: [TimeSpan.FromMilliseconds(10)]);
+        manager.UseStatesFromFile(new Dictionary<string, bool>(), DateTimeOffset.UtcNow); // a start without the Node needs states from the file
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true, retryDelays: [TimeSpan.FromMilliseconds(10)]);
 
         await service.StartAsync(CancellationToken.None);
         await WaitUntil(() => manager.IsRegistered);
@@ -184,7 +186,8 @@ public class NodeResilienceTests
             ? Unreachable()
             : new HttpResponseMessage((HttpStatusCode)422); // environment mismatch: retrying won't help
         var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true, retryDelays: [TimeSpan.FromMilliseconds(10)]);
+        manager.UseStatesFromFile(new Dictionary<string, bool>(), DateTimeOffset.UtcNow); // a start without the Node needs states from the file
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true, retryDelays: [TimeSpan.FromMilliseconds(10)]);
 
         await service.StartAsync(CancellationToken.None);
         await WaitUntil(() => node.Count("/applications") >= 2);
@@ -200,7 +203,8 @@ public class NodeResilienceTests
     {
         var node = new FakeNode { Respond = _ => Unreachable() };
         var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true, retryDelays: [TimeSpan.FromHours(1)]);
+        manager.UseStatesFromFile(new Dictionary<string, bool>(), DateTimeOffset.UtcNow); // a start without the Node needs states from the file
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true, retryDelays: [TimeSpan.FromHours(1)]);
 
         await service.StartAsync(CancellationToken.None);
         var stopwatch = Stopwatch.StartNew();
@@ -285,7 +289,7 @@ public class NodeResilienceTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddFeatureFlags(
-            new FeatureSwitcherBasicClientConfiguration("App", "TestEnv", new Uri("http://127.0.0.1:1/")),
+            new FeatureSwitcherBasicClientConfiguration("App", "TestEnv", new Uri("http://127.0.0.1:1/"), useStateFile: false),
             [new FeatureStateModel("Flag")]);
         services.AddHealthChecks().AddFeatureSwitcher(failureStatus: HealthStatus.Unhealthy);
         using var provider = services.BuildServiceProvider();

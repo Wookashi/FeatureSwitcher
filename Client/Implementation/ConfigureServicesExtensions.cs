@@ -17,9 +17,9 @@ public static class ConfigureServicesExtensions
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">
-    /// Configuration with application name, environment, node address, and startup behavior.
-    /// <see cref="IFeatureSwitcherBasicClientConfiguration.AllowStartWithoutNode"/> controls whether
-    /// the host is allowed to start when the node is unreachable during registration.
+    /// Configuration with application name, environment, node address and the state file. When the node is
+    /// unreachable at startup, the host starts on the states from the state file
+    /// (<see cref="IFeatureSwitcherBasicClientConfiguration.UseStateFile"/>); without a usable file it does not start.
     /// </param>
     /// <param name="features">List of features to register.</param>
     /// <returns>The service collection for chaining.</returns>
@@ -45,6 +45,11 @@ public static class ConfigureServicesExtensions
             throw new ArgumentNullException(nameof(configuration));
         }
 
+        // The state file path is resolved once, so every service uses the same file.
+        var stateFilePath = configuration.UseStateFile
+            ? configuration.StateFilePath ?? FeatureStateFile.DefaultPath(configuration.ApplicationName, configuration.EnvironmentName)
+            : null;
+
         services.AddHttpClient();
         services.AddHttpClient(FeatureManager.NodeHttpClientName, client =>
         {
@@ -68,10 +73,18 @@ public static class ConfigureServicesExtensions
                 configuration.CircuitBreakDuration,
                 allowLegacyApplicationName: configuration is FeatureSwitcherBasicClientConfiguration { LegacyApplicationNameAllowed: true });
 
-            if (configuration.StateFilePath is { } stateFilePath)
+            var stateFileLogger = serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<FeatureStateSyncService>();
+            if (stateFilePath is not null)
             {
-                UseStateFile(featureManager, configuration, stateFilePath,
-                    serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<FeatureStateSyncService>());
+                UseStateFile(featureManager, configuration, stateFilePath, stateFileLogger);
+            }
+            else if (configuration.UseStateFile)
+            {
+                stateFileLogger?.LogWarning(
+                    "There is no state file: the account running the application has no local application data folder " +
+                    "(e.g. no home directory), so the default location cannot be used. The application cannot start while the " +
+                    "Node is unavailable. {Fix}",
+                    FeatureStateFile.NoDefaultLocationHint());
             }
 
             return featureManager;
@@ -80,11 +93,11 @@ public static class ConfigureServicesExtensions
         services.AddSingleton<IFeatureManager>(sp => sp.GetRequiredService<FeatureManager>());
         services.AddSingleton<IHostedService>(sp => new FeatureSwitcherStartupService(
             sp.GetRequiredService<FeatureManager>(),
-            configuration.AllowStartWithoutNode,
+            configuration.UseStateFile,
             sp.GetService<ILogger<FeatureSwitcherStartupService>>()));
 
         // After the startup service, so the first synchronization runs once registration was attempted.
-        if (configuration.StateFilePath is { } path)
+        if (stateFilePath is { } path)
         {
             services.AddSingleton<IHostedService>(sp => new FeatureStateSyncService(
                 sp.GetRequiredService<FeatureManager>(),
@@ -115,13 +128,13 @@ public static class ConfigureServicesExtensions
             if (result.Missing)
             {
                 logger.LogInformation(
-                    "State file {StateFilePath} does not exist yet; it is written at the first synchronization with the Node. Until the Node answers, features use their initial states.",
+                    "State file {StateFilePath} does not exist yet; it is written at the first synchronization with the Node. Until then the application cannot start while the Node is unavailable.",
                     stateFilePath);
             }
             else
             {
                 logger.LogWarning(
-                    "State file {StateFilePath} is not used because {Problem}. Until the Node answers, features use their initial states.",
+                    "State file {StateFilePath} is not used because {Problem}. The application cannot start while the Node is unavailable; the file is written again at the next synchronization with the Node.",
                     stateFilePath, result.Problem);
             }
 
@@ -130,7 +143,7 @@ public static class ConfigureServicesExtensions
 
         var applied = featureManager.UseStatesFromFile(result.States, result.SynchronizedAt!.Value);
         logger.LogInformation(
-            "Took the states of {Applied} feature(s) from the state file {StateFilePath}, synchronized at {SynchronizedAt:u} ({Age} ago). They are used until the Node answers.",
+            "Read the states of {Applied} feature(s) from the state file {StateFilePath}, synchronized at {SynchronizedAt:u} ({Age} ago). If the Node is unavailable at startup, the application starts on them and uses them until the Node answers.",
             applied, stateFilePath, result.SynchronizedAt.Value, now - result.SynchronizedAt.Value);
     }
 }

@@ -47,8 +47,8 @@ public class FeatureManager : IFeatureManager
 
     /// <summary>
     /// Whether the features have been registered on the Node by this instance. <c>false</c> after a start
-    /// without the Node (<c>allowStartWithoutNode</c>) until the background registration succeeds; until
-    /// then, features that are new to the Node use their initial states.
+    /// without the Node (from the state file) until the background registration succeeds; until then,
+    /// features that are new to the Node use their initial states.
     /// </summary>
     public bool IsRegistered => _isRegistered;
 

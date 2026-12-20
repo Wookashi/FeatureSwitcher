@@ -7,9 +7,10 @@ using Wookashi.FeatureSwitcher.Client.Abstraction.Exceptions;
 namespace Wookashi.FeatureSwitcher.Client.Implementation;
 
 /// <summary>
-/// Registers the features on the Node at startup. With <c>allowStartWithoutNode</c>, a failed registration
-/// doesn't stop the host; it is retried in the background until it succeeds, so features that are new to
-/// the Node stop falling back to their initial states once the Node is reachable again.
+/// Registers the features on the Node at startup. When the Node is unavailable and the states were read from
+/// the state file, the host starts on them and registration is retried in the background until it succeeds
+/// (ADR 0009). Without states from the file, the failure stops the host: the application never runs on the
+/// initial states of all its features.
 /// </summary>
 internal sealed class FeatureSwitcherStartupService : IHostedService
 {
@@ -26,7 +27,7 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
     private const int AttemptsPerWarning = 10;
 
     private readonly FeatureManager _featureManager;
-    private readonly bool _allowStartWithoutNode;
+    private readonly bool _stateFileEnabled;
     private readonly ILogger<FeatureSwitcherStartupService> _logger;
     private readonly IReadOnlyList<TimeSpan> _retryDelays;
     private readonly CancellationTokenSource _stopping = new();
@@ -34,12 +35,12 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
 
     public FeatureSwitcherStartupService(
         FeatureManager featureManager,
-        bool allowStartWithoutNode = false,
+        bool stateFileEnabled = false,
         ILogger<FeatureSwitcherStartupService>? logger = null,
         IReadOnlyList<TimeSpan>? retryDelays = null)
     {
         _featureManager = featureManager;
-        _allowStartWithoutNode = allowStartWithoutNode;
+        _stateFileEnabled = stateFileEnabled;
         _logger = logger ?? NullLogger<FeatureSwitcherStartupService>.Instance;
         _retryDelays = retryDelays is { Count: > 0 } ? retryDelays : DefaultRetryDelays;
     }
@@ -50,28 +51,29 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
         {
             await _featureManager.RegisterFeaturesOnNodeAsync(cancellationToken);
         }
-        catch (Exception ex) when (_allowStartWithoutNode && IsTransient(ex))
+        catch (Exception ex) when (IsTransient(ex))
         {
             // The state file, when used, was read when the FeatureManager was created, i.e. before this runs.
-            if (_featureManager.StatesFromFileSynchronizedAt is { } synchronizedAt)
+            if (_featureManager.StatesFromFileSynchronizedAt is not { } synchronizedAt)
             {
-                _logger.LogWarning(
-                    ex,
-                    "Feature registration failed at startup. The application starts anyway (allowStartWithoutNode): " +
-                    "features use the states from the state file synchronized at {SynchronizedAt:u} until the Node is " +
-                    "reachable (features missing from the file use their initial states), and features new to the Node " +
-                    "until registration succeeds. Registration is retried in the background.",
-                    synchronizedAt);
-            }
-            else
-            {
-                _logger.LogWarning(
-                    ex,
-                    "Feature registration failed at startup. The application starts anyway (allowStartWithoutNode): " +
-                    "features use their initial states until the Node is reachable, and features new to the Node " +
-                    "until registration succeeds. Registration is retried in the background.");
+                _logger.LogError(
+                    "Feature registration failed at startup and the application does not start: {Reason}. " +
+                    "Without the Node it starts only on the states from the state file, and {StateFile}. " +
+                    "Start it again once the Node answers (a restart policy does it automatically).",
+                    ex.Message,
+                    _stateFileEnabled
+                        ? "there is no usable one (see the state file entry above)"
+                        : "the state file is turned off (useStateFile: false)");
+                throw;
             }
 
+            _logger.LogWarning(
+                ex,
+                "Feature registration failed at startup. The application starts on the states from the state file " +
+                "synchronized at {SynchronizedAt:u} and uses them until the Node is reachable (features missing from " +
+                "the file use their initial states, and so do features new to the Node until registration succeeds). " +
+                "Registration is retried in the background.",
+                synchronizedAt);
             _retryTask = Task.Run(() => RetryRegistrationAsync(_stopping.Token));
         }
     }

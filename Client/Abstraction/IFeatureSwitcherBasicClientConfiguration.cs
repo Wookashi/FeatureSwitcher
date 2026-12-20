@@ -21,14 +21,6 @@ public interface IFeatureSwitcherBasicClientConfiguration
     Uri NodeAddress { get; }
 
     /// <summary>
-    /// When true, the host starts even if the Node is unreachable during startup registration (or answers
-    /// with a server error). Features then use their initial states — not the states set in the Manager —
-    /// until the Node becomes reachable, and registration is retried in the background. Use it only when
-    /// running with the initial states is better than not starting.
-    /// </summary>
-    bool AllowStartWithoutNode { get; }
-
-    /// <summary>
     /// Maximum time to wait for a single request to the Node before treating it as unreachable and
     /// falling back to the cached feature state. Keep this short — the Node is expected to run close
     /// to the application, so a slow response is itself a sign it's degraded.
@@ -43,17 +35,24 @@ public interface IFeatureSwitcherBasicClientConfiguration
     TimeSpan CircuitBreakDuration { get; }
 
     /// <summary>
-    /// File where the client saves the feature states it synchronizes from the Node every
-    /// <see cref="StateSyncInterval"/>, and from which it takes the states at startup until the Node
-    /// answers. <c>null</c> (default): nothing is saved, as before. In a container, put the file on a volume.
+    /// Whether the client keeps a state file: it saves the feature states it synchronizes from the Node every
+    /// <see cref="StateSyncInterval"/>, and when the Node is unavailable at startup the application starts on
+    /// the states from the file. Without a usable file the application does not start until the Node answers.
+    /// <c>false</c>: no file is read or written, and the application never starts without the Node.
+    /// </summary>
+    bool UseStateFile { get; }
+
+    /// <summary>
+    /// Where the state file is kept. <c>null</c>: the default location,
+    /// <c>&lt;LocalApplicationData&gt;/FeatureSwitcher/&lt;application&gt;-&lt;environment&gt;.json</c>, writable only
+    /// by the account running the application. In a container, put the file on a volume.
     /// </summary>
     string? StateFilePath { get; }
 
     /// <summary>
-    /// A state file synchronized longer ago than this is ignored at startup, and features use their initial
-    /// states. <c>null</c> (default): a file of any age is used; its age is logged.
+    /// A state file synchronized longer ago than this is not used at startup.
     /// </summary>
-    TimeSpan? MaxStateFileAge { get; }
+    TimeSpan MaxStateFileAge { get; }
 
     /// <summary>
     /// How often the states are synchronized from the Node into <see cref="StateFilePath"/>. Default 1 hour.

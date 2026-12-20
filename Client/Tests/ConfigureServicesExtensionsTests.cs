@@ -15,8 +15,9 @@ public class ConfigureServicesExtensionsTests
     private const string AppName = "TestApp";
     private const string EnvironmentName = "TestEnv";
 
-    private static FeatureSwitcherBasicClientConfiguration CreateConfig(bool allowStartWithoutNode = false)
-        => new(AppName, EnvironmentName, new Uri(NodeAddress), allowStartWithoutNode);
+    // The state file is off in these tests, so nothing is read from or written to the user's real folder.
+    private static FeatureSwitcherBasicClientConfiguration CreateConfig()
+        => new(AppName, EnvironmentName, new Uri(NodeAddress), useStateFile: false);
 
     private static void SetupRegistrationEndpoint(Mock<HttpMessageHandler> handlerMock)
     {
@@ -158,7 +159,7 @@ public class ConfigureServicesExtensionsTests
     }
 
     [Fact]
-    public async Task AddFeatureFlags_PropagatesAllowStartWithoutNode()
+    public async Task AddFeatureFlags_NodeUnreachable_StateFileOff_DoesNotStart()
     {
         var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
         handlerMock
@@ -174,15 +175,13 @@ public class ConfigureServicesExtensionsTests
         var services = new ServiceCollection();
         RegisterMockHttpClientFactory(services, handlerMock);
 
-        services.AddFeatureFlags(
-            CreateConfig(allowStartWithoutNode: true),
-            new List<IFeatureStateModel>());
+        services.AddFeatureFlags(CreateConfig(), new List<IFeatureStateModel>());
 
         var provider = services.BuildServiceProvider();
         var hostedService = provider.GetServices<IHostedService>()
             .Single(s => s is FeatureSwitcherStartupService);
 
-        await hostedService.StartAsync(CancellationToken.None);
+        await Assert.ThrowsAnyAsync<Exception>(() => hostedService.StartAsync(CancellationToken.None));
     }
 
     [Fact]

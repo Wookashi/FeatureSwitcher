@@ -130,26 +130,34 @@ public class FeatureSwitcherBasicClientConfigurationTests
     }
 
     [Fact]
-    public void Constructor_DefaultsAllowStartWithoutNodeToFalse()
+    public void Constructor_DefaultsToStateFileOn_AtTheDefaultLocation_SevenDaysOld()
     {
         var config = new FeatureSwitcherBasicClientConfiguration(
             applicationName: "MyApp",
             environmentName: "Production",
             nodeAddress: new Uri("http://localhost:8081/"));
 
-        Assert.False(config.AllowStartWithoutNode);
+        Assert.True(config.UseStateFile);
+        Assert.Null(config.StateFilePath); // default location, resolved by AddFeatureFlags
+        Assert.Equal(TimeSpan.FromDays(7), config.MaxStateFileAge);
     }
 
     [Fact]
-    public void Constructor_SetsAllowStartWithoutNodeWhenProvided()
+    public void Constructor_StateFileOff_WithAPath_Throws()
     {
-        var config = new FeatureSwitcherBasicClientConfiguration(
-            applicationName: "MyApp",
-            environmentName: "Production",
-            nodeAddress: new Uri("http://localhost:8081/"),
-            allowStartWithoutNode: true);
+        Assert.Throws<ArgumentException>(() => new FeatureSwitcherBasicClientConfiguration(
+            "MyApp", "Production", new Uri("http://localhost:8081/"), useStateFile: false, stateFilePath: "/data/states.json"));
+    }
 
-        Assert.True(config.AllowStartWithoutNode);
+    [Fact]
+    public void Constructor_OldPositionalBool_NoLongerCompilesAsAStartupSwitch()
+    {
+        // The fourth parameter used to be allowStartWithoutNode (bool); it is now requestTimeout (TimeSpan?),
+        // so old code fails to compile instead of silently changing meaning. Checked through reflection here.
+        var parameters = typeof(FeatureSwitcherBasicClientConfiguration).GetConstructors()[0].GetParameters();
+
+        Assert.Equal(typeof(TimeSpan?), parameters[3].ParameterType);
+        Assert.DoesNotContain(parameters, p => p.Name == "allowStartWithoutNode");
     }
 
     [Fact]

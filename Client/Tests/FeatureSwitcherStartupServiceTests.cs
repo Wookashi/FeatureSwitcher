@@ -65,20 +65,21 @@ public class FeatureSwitcherStartupServiceTests
     }
 
     [Fact]
-    public async Task StartAsync_ThrowsNodeUnreachableException_WhenAllowStartWithoutNodeIsFalse()
+    public async Task StartAsync_NodeUnreachable_StateFileOff_Throws()
     {
         var manager = CreateManagerWithUnreachableNode();
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: false);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: false);
 
         await Assert.ThrowsAsync<NodeUnreachableException>(
             () => service.StartAsync(CancellationToken.None));
     }
 
     [Fact]
-    public async Task StartAsync_DoesNotThrow_WhenNodeUnreachableAndAllowStartWithoutNodeIsTrue()
+    public async Task StartAsync_NodeUnreachable_WithStatesFromTheFile_Starts()
     {
         var manager = CreateManagerWithUnreachableNode();
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true);
+        manager.UseStatesFromFile(new Dictionary<string, bool>(), DateTimeOffset.UtcNow);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true);
 
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None); // stops the background registration
@@ -88,9 +89,19 @@ public class FeatureSwitcherStartupServiceTests
     public async Task StartAsync_RegistersSuccessfully_WhenNodeIsReachable()
     {
         var manager = CreateManagerWithReachableNode();
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true);
 
         await service.StartAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsync_NodeUnreachable_StateFileOnButNoStatesFromIt_Throws()
+    {
+        var manager = CreateManagerWithUnreachableNode();
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true);
+
+        await Assert.ThrowsAsync<NodeUnreachableException>(
+            () => service.StartAsync(CancellationToken.None));
     }
 
     [Fact]

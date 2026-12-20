@@ -13,7 +13,7 @@ again from the feature objects at every registration and lookup.
 A custom `IFeatureStateModel` or `IFeatureDetails` implementation can return different values on each read.
 It could pass the checks at construction and later return a name outside the format or an oversized
 description, which would be sent to the Node unchecked, including by the background re-registration that
-runs after a start without the Node (`allowStartWithoutNode`). A feature added to the caller's list after
+runs after a start without the Node. A feature added to the caller's list after
 construction would also be registered without any check.
 
 ## Decision

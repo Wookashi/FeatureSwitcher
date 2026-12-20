@@ -42,6 +42,52 @@ internal static class FeatureStateFile
         public bool Missing { get; set; }
     }
 
+    /// <summary>
+    /// The default location: <c>&lt;LocalApplicationData&gt;/FeatureSwitcher/&lt;application&gt;-&lt;environment&gt;.json</c>,
+    /// a folder only the account running the application can write (ADR 0009). Not the temporary folder,
+    /// which every account can write. <c>null</c> when the account has no such folder.
+    /// </summary>
+    internal static string? DefaultPath(string applicationName, string environmentName, string? localApplicationData = null)
+    {
+        // DoNotVerify: without it the path is empty when the folder does not exist yet, which is usual in a fresh
+        // container (~/.local/share); the folder is created at the first write.
+        var root = localApplicationData
+            ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return null;
+        }
+
+        return Path.Combine(root, "FeatureSwitcher", $"{SafeFileName(applicationName)}-{SafeFileName(environmentName)}.json");
+    }
+
+    // The same characters on every platform, so a name gives the same file name everywhere.
+    private static string SafeFileName(string name) =>
+        new(name.Select(c => c < 128 && (char.IsLetterOrDigit(c) || c is '_' or '-' or '.') ? c : '_').ToArray());
+
+    /// <summary>
+    /// How to make the state file writable, for log messages. IIS sets APP_POOL_ID in its worker processes;
+    /// there the usual cause is an application pool without a loaded user profile.
+    /// </summary>
+    internal static string WriteFixHint(string? appPoolId = null)
+    {
+        appPoolId ??= Environment.GetEnvironmentVariable("APP_POOL_ID");
+        return string.IsNullOrEmpty(appPoolId)
+            ? "Make sure the account running the application can write this folder, or set stateFilePath to a folder it can write (in a container: a volume)."
+            : $"The application runs in IIS (application pool '{appPoolId}'): enable \"Load User Profile\" in the pool's advanced settings, " +
+              "or set stateFilePath to a folder the pool identity can write, outside the site folder.";
+    }
+
+    /// <summary>How to get a state file when the account has no local application data folder, for log messages.</summary>
+    internal static string NoDefaultLocationHint(string? appPoolId = null)
+    {
+        appPoolId ??= Environment.GetEnvironmentVariable("APP_POOL_ID");
+        return string.IsNullOrEmpty(appPoolId)
+            ? "Set stateFilePath to a file the account can write (in a container: on a volume)."
+            : $"The application runs in IIS (application pool '{appPoolId}'): enable \"Load User Profile\" in the pool's advanced settings, " +
+              "or set stateFilePath to a file in a folder the pool identity can write, outside the site folder.";
+    }
+
     internal static ReadResult Read(string path, string applicationName, string environmentName, TimeSpan? maxAge, DateTimeOffset now)
     {
         if (!File.Exists(path))

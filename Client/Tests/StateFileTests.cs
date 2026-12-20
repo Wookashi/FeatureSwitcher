@@ -6,6 +6,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Wookashi.FeatureSwitcher.Client.Abstraction.Exceptions;
 using Wookashi.FeatureSwitcher.Client.Abstraction.Models;
 
 namespace Wookashi.FeatureSwitcher.Client.Implementation.Tests;
@@ -27,13 +28,55 @@ public sealed class StateFileTests : IDisposable
     #region Configuration
 
     [Fact]
-    public void Configuration_Defaults_StateFileOff_SyncEveryHour_NoAgeLimit()
+    public void Configuration_Defaults_StateFileOn_SyncEveryHour_SevenDayLimit()
     {
         var configuration = new FeatureSwitcherBasicClientConfiguration(AppName, EnvironmentName, new Uri(NodeAddress));
 
+        Assert.True(configuration.UseStateFile);
         Assert.Null(configuration.StateFilePath);
-        Assert.Null(configuration.MaxStateFileAge);
+        Assert.Equal(TimeSpan.FromDays(7), configuration.MaxStateFileAge);
         Assert.Equal(TimeSpan.FromHours(1), configuration.StateSyncInterval);
+    }
+
+    [Fact]
+    public void DefaultPath_IsInTheAccountsLocalApplicationData_WithSafeFileName()
+    {
+        var root = Path.Combine(_directory, "LocalAppData");
+
+        var path = FeatureStateFile.DefaultPath("Shop.Web", "prod uat/1", root);
+
+        Assert.Equal(Path.Combine(root, "FeatureSwitcher", "Shop.Web-prod_uat_1.json"), path);
+    }
+
+    [Fact]
+    public void DefaultPath_AccountWithoutLocalApplicationData_IsNull()
+    {
+        Assert.Null(FeatureStateFile.DefaultPath("App", "Env", localApplicationData: ""));
+    }
+
+    [Fact]
+    public void DefaultPath_DoesNotRequireTheFolderToExist()
+    {
+        var root = Path.Combine(_directory, "does-not-exist-yet");
+
+        Assert.StartsWith(root, FeatureStateFile.DefaultPath("App", "Env", root));
+        Assert.False(string.IsNullOrEmpty(FeatureStateFile.DefaultPath("App", "Env"))); // the real account's folder
+    }
+
+    [Fact]
+    public void NoDefaultLocationHint_InIis_NamesLoadUserProfile_OtherwiseStateFilePath()
+    {
+        Assert.Contains("Load User Profile", FeatureStateFile.NoDefaultLocationHint(appPoolId: "ShopPool"));
+        Assert.Contains("Set stateFilePath", FeatureStateFile.NoDefaultLocationHint(appPoolId: ""));
+    }
+
+    [Fact]
+    public void WriteFixHint_InIis_NamesTheApplicationPoolAndLoadUserProfile()
+    {
+        var hint = FeatureStateFile.WriteFixHint(appPoolId: "ShopPool");
+
+        Assert.Contains("IIS (application pool 'ShopPool')", hint);
+        Assert.Contains("Load User Profile", hint);
     }
 
     [Theory]
@@ -193,9 +236,10 @@ public sealed class StateFileTests : IDisposable
     }
 
     [Fact]
-    public void WithoutStateFile_NoSynchronizationIsRegistered()
+    public void StateFileOff_NoSynchronizationIsRegistered()
     {
-        using var provider = BuildProvider(new FakeNode(), Configuration());
+        using var provider = BuildProvider(new FakeNode(),
+            new FeatureSwitcherBasicClientConfiguration(AppName, EnvironmentName, new Uri(NodeAddress), useStateFile: false));
 
         Assert.DoesNotContain(provider.GetServices<IHostedService>(), s => s is FeatureStateSyncService);
     }
@@ -334,6 +378,24 @@ public sealed class StateFileTests : IDisposable
     }
 
     [Fact]
+    public async Task Synchronization_FileCannotBeWritten_WarnsOnce_ThenDebug_ThenInformationWhenFixed()
+    {
+        Directory.CreateDirectory(StatePath); // a directory in place of the file makes the write fail
+        var node = new FakeNode { Respond = _ => Json(new Dictionary<string, bool> { ["Payments"] = true }) };
+        var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
+        var logger = new CapturingLogger<FeatureStateSyncService>();
+        var sync = new FeatureStateSyncService(manager, AppName, EnvironmentName, StatePath, TimeSpan.FromHours(1), logger);
+
+        await sync.SynchronizeOnceAsync(CancellationToken.None);
+        await sync.SynchronizeOnceAsync(CancellationToken.None);
+        Directory.Delete(StatePath);
+        await sync.SynchronizeOnceAsync(CancellationToken.None);
+
+        Assert.Equal([LogLevel.Warning, LogLevel.Debug, LogLevel.Information], logger.Entries.Select(e => e.Level));
+        Assert.Contains("cannot start while the Node is unavailable", logger.Entries[0].Message);
+    }
+
+    [Fact]
     public async Task StartWithoutNode_StartupWarning_SaysStatesComeFromTheFile()
     {
         var synchronizedAt = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero);
@@ -341,29 +403,50 @@ public sealed class StateFileTests : IDisposable
         var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
         manager.UseStatesFromFile(new Dictionary<string, bool> { ["Payments"] = true }, synchronizedAt);
         var logger = new CapturingLogger<FeatureSwitcherStartupService>();
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true, logger, [TimeSpan.FromHours(1)]);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true, logger, [TimeSpan.FromHours(1)]);
 
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None);
 
         var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
-        Assert.Contains("use the states from the state file synchronized at 2026-12-20 10:00:00Z", warning.Message);
-        Assert.DoesNotContain("use their initial states until the Node is reachable", warning.Message);
+        Assert.Contains("starts on the states from the state file synchronized at 2026-12-20 10:00:00Z", warning.Message);
     }
 
-    [Fact]
-    public async Task StartWithoutNode_NoFile_StartupWarning_SaysInitialStates()
+    [Theory]
+    [InlineData(true, "there is no usable one")]
+    [InlineData(false, "the state file is turned off (useStateFile: false)")]
+    public async Task StartWithoutNode_NoStatesFromAFile_DoesNotStart_AndSaysWhy(bool stateFileEnabled, string why)
     {
         var node = new FakeNode { Respond = _ => Unreachable() };
         var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
         var logger = new CapturingLogger<FeatureSwitcherStartupService>();
-        var service = new FeatureSwitcherStartupService(manager, allowStartWithoutNode: true, logger, [TimeSpan.FromHours(1)]);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled, logger, [TimeSpan.FromHours(1)]);
 
+        await Assert.ThrowsAsync<NodeUnreachableException>(() => service.StartAsync(CancellationToken.None));
+
+        var error = Assert.Single(logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.Contains("the application does not start", error.Message);
+        Assert.Contains(why, error.Message);
+    }
+
+    [Fact]
+    public async Task StartWithoutNode_ThroughAddFeatureFlags_StartsFromTheFile_OrFailsWithoutIt()
+    {
+        var node = new FakeNode { Respond = _ => Unreachable() };
+
+        using (var withoutFile = BuildProvider(node, Configuration(stateFilePath: StatePath)))
+        {
+            var startup = withoutFile.GetServices<IHostedService>().OfType<FeatureSwitcherStartupService>().Single();
+            await Assert.ThrowsAsync<NodeUnreachableException>(() => startup.StartAsync(CancellationToken.None));
+        }
+
+        WriteFile(DateTimeOffset.UtcNow.AddMinutes(-10), ("Payments", true));
+        using var withFile = BuildProvider(node, Configuration(stateFilePath: StatePath));
+        var service = withFile.GetServices<IHostedService>().OfType<FeatureSwitcherStartupService>().Single();
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None);
 
-        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
-        Assert.Contains("use their initial states until the Node is reachable", warning.Message);
+        Assert.True(await withFile.GetRequiredService<FeatureManager>().IsFeatureEnabledAsync("Payments"));
     }
 
     #endregion

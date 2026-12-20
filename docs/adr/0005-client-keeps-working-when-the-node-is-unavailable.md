@@ -26,11 +26,11 @@ fallback and a health check (2026-10-14).
   own timeout.
 - After a failed or timed-out request a circuit breaker opens for `circuitBreakDuration` (default 30 s):
   checks return the cached state at once without contacting the Node.
-- By default startup fails when the Node cannot be reached, because running on initial states may be worse
-  than not starting. `allowStartWithoutNode: true` is an explicit opt-in to start anyway; registration is
-  then retried in the background (after 5, 15 and 30 seconds, then every minute) until it succeeds. Only
-  transient failures are tolerated: unreachable Node and 5xx. An environment mismatch or another error from
-  a reachable Node still stops startup.
+- Startup when the Node cannot be reached is decided in ADR
+  [0009](0009-client-saves-feature-states-to-a-file.md): the application starts on the states from its state
+  file, or fails when there is no valid file, because running on initial states may be worse than not
+  starting. (Until client 2.0, `allowStartWithoutNode: true` was an explicit opt-in to start on initial
+  states; it is removed.)
 - The ASP.NET Core health check (`AddFeatureSwitcher`) reports `Degraded`, not `Unhealthy`, when states do
   not come from the Node, and sends no request of its own. `IsRegistered`, `IsNodeReachable` and
   `LastNodeContactAt` expose the same information.
@@ -41,8 +41,8 @@ fallback and a health check (2026-10-14).
   an outage would turn into application errors.
 - **Wait for the Node on every check:** a slow Node would cost each check the full timeout; the circuit
   breaker removes that.
-- **Start without the Node by default:** an application started during an outage would silently run on
-  initial states for every feature; kept as an explicit opt-in.
+- **Start without the Node on initial states by default:** an application started during an outage would
+  silently run on initial states for every feature. Starting from a state file instead is ADR 0009.
 - **Report `Unhealthy` by default:** orchestrators would restart the application or take it out of
   rotation, and a restart only resets features to their initial states. Available through
   `failureStatus: HealthStatus.Unhealthy`.
@@ -52,10 +52,9 @@ fallback and a health check (2026-10-14).
 - `initialState` is the state used whenever the current one is unknown, so it must be the value that is
   safe during an outage, not the expected value in the Manager. The client documentation explains how to
   choose it.
-- A restart during a Node outage falls back to initial states, because the last known state lives only in
-  memory. Keeping it on disk across restarts has not been considered yet; it is a possible future
-  extension that would need its own decision.
+- The last known state lives in memory; keeping it on disk across restarts is ADR 0009.
 - During an outage, a state changed in the Manager reaches the application at the latest one
-  `circuitBreakDuration` after the Node is back.
+  `circuitBreakDuration` after the Node is back, earlier when a background registration or state
+  synchronization reaches the Node (any successful answer closes the circuit breaker).
 - Applications that create `FeatureManager` manually, without `AddFeatureFlags`, must retry
   `RegisterFeaturesOnNodeAsync` themselves.

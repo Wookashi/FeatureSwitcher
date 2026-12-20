@@ -93,11 +93,11 @@ if (await featureManager.IsFeatureEnabledAsync("DarkMode"))
 | `applicationName` | Unique identifier for your application |
 | `environmentName` | Environment name (e.g., Development, Production) |
 | `nodeAddress` | URI of the Feature Switcher Node service |
-| `allowStartWithoutNode` | Optional. When `true`, the host starts even if the Node is unreachable during startup registration. Features serve their `initialState` until the Node becomes reachable, and registration is retried in the background. Use it deliberately, see [Resilience](#resilience). Defaults to `false`. |
 | `requestTimeout` | Optional. Maximum time to wait for a single request to the Node before treating it as unreachable and falling back to the cached state. Defaults to 3 seconds. |
 | `circuitBreakDuration` | Optional. After the Node is found unreachable, how long to keep serving cached state without contacting the Node again. Defaults to 30 seconds. |
-| `stateFilePath` | Optional. File where synchronized feature states are saved and read from at startup, see [State file](#state-file). Defaults to `null` (off). |
-| `maxStateFileAge` | Optional. A state file synchronized longer ago is ignored. Must not be shorter than `stateSyncInterval`. Defaults to `null` (no limit). |
+| `useStateFile` | Optional. Keep a state file, so the application can start while the Node is unavailable, see [State file](#state-file). `false`: no file, and the application never starts without the Node. Defaults to `true`. |
+| `stateFilePath` | Optional. Where the state file is kept. Defaults to `null`: `<LocalApplicationData>/FeatureSwitcher/<application>-<environment>.json`. Must not be set together with `useStateFile: false`. |
+| `maxStateFileAge` | Optional. A state file synchronized longer ago is not used. Must not be shorter than `stateSyncInterval`. Defaults to 7 days. |
 | `stateSyncInterval` | Optional. How often states are synchronized into the state file, from 1 minute to 24 hours. Defaults to 1 hour. |
 
 `AddFeatureFlags` also takes the list of features to manage.
@@ -312,11 +312,11 @@ depends on the situation:
 |-----------|---------------------------------|
 | The Node responds | the current state set in the Manager |
 | The Node stops responding after the feature was read | the **last known** state (kept in memory) |
-| The application started without the Node (`allowStartWithoutNode`) and hasn't reached it since | the state from the [state file](#state-file) if one is configured and usable, otherwise the **`initialState`** from code |
+| The application started without the Node (from the [state file](#state-file)) and hasn't reached it since | the state from the state file; for features missing from it, the **`initialState`** from code |
 | The Node responds, but doesn't know the feature (not registered there yet) | the last known state, or `initialState`; other features are not affected |
 
-The last known state lives in the application's memory only, so a restart while the Node is unreachable
-falls back to `initialState` — unless a [state file](#state-file) is configured.
+The last known state lives in memory and in the [state file](#state-file), so a restart while the Node is
+unreachable starts on the states from before the restart.
 
 ### Choosing `initialState`
 
@@ -328,67 +328,71 @@ falls back to `initialState` — unless a [state file](#state-file) is configure
   doesn't switch the feature off;
 - a feature that is on everywhere and about to be removed: `true` — or better, remove the flag.
 
-### Tolerating an unreachable Node at startup
+### Starting while the Node is unavailable
 
-By default, `AddFeatureFlags` registers a hosted service that calls `RegisterFeaturesOnNodeAsync` on startup. If the Node is unreachable, registration throws `NodeUnreachableException` and the host fails to start.
+`AddFeatureFlags` registers a hosted service that registers the features on the Node at startup. When the
+Node is unreachable (or answers with a server error, e.g. its database is busy):
 
-Set `allowStartWithoutNode: true` on the configuration to let the application boot anyway. The failure is logged as a warning and features serve their `initialState` until subsequent `IsFeatureEnabledAsync` calls successfully reach the Node; registration is retried in the background (after 5, 15 and 30 seconds, then every minute) until it succeeds:
+| State file | What happens |
+|------------|--------------|
+| a usable [state file](#state-file) exists | the application starts on the states from the file; registration is retried in the background (after 5, 15 and 30 seconds, then every minute) |
+| no usable file (none yet, too old, unreadable, for another application or environment) | the host fails to start with `NodeUnreachableException`; the log says why |
+| `useStateFile: false` | the host fails to start |
 
-```csharp
-var config = new FeatureSwitcherBasicClientConfiguration(
-    applicationName: "MyApp",
-    environmentName: "Production",
-    nodeAddress: new Uri("http://localhost:8081/"),
-    allowStartWithoutNode: true);
+The application never starts on the `initialState` values of all its features: running with feature states
+nobody set is worse than not starting. A restart policy (e.g. Docker `--restart`, Kubernetes, IIS) starts it
+again; once the Node answers, it starts normally.
 
-services.AddFeatureFlags(config, features);
-```
+**Upgrading from 1.x:** `allowStartWithoutNode` is removed, so code that sets it no longer compiles. Remove
+it. Applications that used `allowStartWithoutNode: true` now start without the Node only from a state file:
+make sure it survives restarts (a volume in a container, Load User Profile on IIS), otherwise they do not
+start while the Node is unavailable.
 
-Only transient failures are tolerated: `NodeUnreachableException` and `RegistrationException` with a server
-error (5xx, e.g. the Node's database is busy). `EnvironmentMismatchException` and other errors returned by a
-reachable Node still abort startup because they indicate misconfiguration.
-
-**Use it deliberately.** With `allowStartWithoutNode`, an application started during a Node outage runs on
-the `initialState` values from code instead of the states set in the Manager, until the Node is reachable
-again — for every feature, not only new ones. Prefer the default when running with the wrong feature
-states is worse than not starting; if you enable it, choose safe `initialState` values (see above) and
-monitor the [health check](#health-check). Applications that create `FeatureManager` manually (without
-`AddFeatureFlags`) have to retry `RegisterFeaturesOnNodeAsync` themselves.
+`EnvironmentMismatchException` and other errors returned by a reachable Node always abort startup, with or
+without a file, because they indicate misconfiguration. Applications that create `FeatureManager` manually
+(without `AddFeatureFlags`) have no state file and have to handle registration failures themselves.
 
 ### State file
 
-With `stateFilePath`, the client keeps the feature states on disk, so an application restarted while the
-Node is unavailable (with `allowStartWithoutNode`) uses the states from before the restart instead of
-`initialState`:
-
-```csharp
-var config = new FeatureSwitcherBasicClientConfiguration(
-    applicationName: "MyApp",
-    environmentName: "Production",
-    nodeAddress: new Uri("http://localhost:8081/"),
-    allowStartWithoutNode: true,
-    stateFilePath: "/data/feature-states.json",
-    maxStateFileAge: TimeSpan.FromDays(7)); // optional
-```
+The client keeps a copy of the feature states set in the Manager on disk. It is on by default:
 
 - **Synchronization:** right after startup and then every `stateSyncInterval` (default 1 hour), the client
   asks the Node for the states of all its features in one request and writes the file. Feature checks
   never write it. The Node does not count this request as a use of the features, so cleanup candidates
   and read statistics are not affected.
-- **At startup** the states come from the Node; until it answers, from the file; for features not in the
-  file, from `initialState`. The file is used only for the same application and environment and, with
-  `maxStateFileAge`, only if it was synchronized within that time. The log says whether the file was used
-  and how old it is.
+- **At startup** the states come from the Node; if it does not answer, from the file; for features not in
+  the file, from `initialState`. The file is used only for the same application and environment and only if
+  it was synchronized within `maxStateFileAge` (default 7 days). The log says whether the file was used and
+  how old it is.
 - **Freshness:** a restart during a Node outage brings back the states of the last synchronization, so
   changes made in the Manager since then (at most one `stateSyncInterval`) are missing until the Node
   answers.
+- **Location:** by default `<LocalApplicationData>/FeatureSwitcher/<application>-<environment>.json`, a folder
+  only the account running the application can write: `~/.local/share` on Linux and in containers,
+  `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS. Set `stateFilePath` to keep it
+  elsewhere; never in a folder other accounts can write (such as the temporary folder), because whoever can
+  write the file can change feature states for the time of a Node outage.
+- **Containers:** put the file on a volume (e.g. `stateFilePath: "/data/feature-states.json"` with a volume
+  on `/data`), otherwise it is lost with the container and the application cannot start without the Node.
+- **IIS:** enable **Load User Profile** in the application pool's advanced settings. The file is then kept
+  in the pool identity's own profile (`C:\Users\<pool>\AppData\Local`) and survives recycles and
+  reboots, which matters because every recycle is a startup. Without a loaded profile the pool cannot
+  write the default location; the client logs this once with the fix. Alternatively set `stateFilePath` to
+  a folder the pool identity can write, outside the site folder (deployments may replace the site folder).
+- **When the file cannot be written** the application works as without it; the first failure is logged as
+  a warning with the fix, later ones at Debug, and the first success after a failure at Information.
 - **Requires a Node with state synchronization.** With an older Node the client logs a warning once and
   writes no file; everything else works as before. It checks again every `stateSyncInterval`, so after
   the Node is updated the file is written without restarting the application.
-- **Containers:** put the file on a volume, otherwise it is lost with the container.
-- **Protect the file** like the application's configuration: whoever can write it can change feature
-  states for the time of a Node outage.
 - Works only with `AddFeatureFlags`.
+
+```csharp
+var config = new FeatureSwitcherBasicClientConfiguration(
+    applicationName: "MyApp",
+    environmentName: "Production",
+    nodeAddress: new Uri("http://localhost:8081/"),
+    stateFilePath: "/data/feature-states.json"); // optional; e.g. a volume in a container
+```
 
 ### Health check
 

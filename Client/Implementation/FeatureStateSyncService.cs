@@ -29,6 +29,10 @@ internal sealed class FeatureStateSyncService : IHostedService
     // written as soon as the Node is updated, without restarting the application.
     private bool _olderNodeReported;
 
+    // A file that cannot be written usually stays so (permissions, a read-only folder), so the warning with
+    // the fix is logged once; repeated failures go to Debug until a write succeeds again.
+    private bool _writeFailureReported;
+
     public FeatureStateSyncService(
         FeatureManager featureManager,
         string applicationName,
@@ -128,13 +132,26 @@ internal sealed class FeatureStateSyncService : IHostedService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
-            _logger.LogWarning(
-                "Feature states could not be written to the state file {StateFilePath}: {Reason}. Check the path and its permissions; next attempt in {Interval}.",
-                _stateFilePath, ex.Message, _interval);
+            if (_writeFailureReported)
+            {
+                _logger.LogDebug(
+                    "Feature states could still not be written to the state file {StateFilePath}: {Reason}",
+                    _stateFilePath, ex.Message);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    "Feature states could not be written to the state file {StateFilePath}: {Reason}. Without the file the application " +
+                    "cannot start while the Node is unavailable; feature checks are not affected. {Fix} Writing is retried every {Interval}.",
+                    _stateFilePath, ex.Message, FeatureStateFile.WriteFixHint(), _interval);
+                _writeFailureReported = true;
+            }
+
             _lastWriteSucceeded = false;
             return;
         }
 
+        _writeFailureReported = false;
         if (_lastWriteSucceeded)
         {
             _logger.LogDebug("Synchronized {Count} feature state(s) into the state file {StateFilePath}", states.Count, _stateFilePath);
