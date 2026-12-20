@@ -304,6 +304,12 @@ Mount a volume at **`/data`** to persist the database. Give each node its own vo
 
 ## Troubleshooting
 
+**A Manager or node container stops right after starting, or keeps restarting.**
+The application refused to start, for example because of an invalid setting or a database it
+cannot open (a missing or read-only `/data` volume). The container exits instead of hanging, so
+a restart policy restarts it. The first error lines of `docker logs <container>` say what to fix,
+e.g. `Manager will not start: Jwt__ExpirationMinutes is 0 …`.
+
 **Nodes don't show up in the Manager UI.**
 The most common cause is that they started before the admin account existed, or their
 credentials don't match. Confirm an admin exists (you completed Setup), confirm the

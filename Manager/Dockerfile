@@ -27,8 +27,12 @@ RUN dotnet publish Manager/Api/Manager.Api.csproj -c Release -o /app/publish /p:
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 ENV TZ=Europe/Warsaw ASPNETCORE_URLS=http://+:5033 ASPNETCORE_ENVIRONMENT=Production DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
-RUN apt-get update && apt-get install -y tzdata wget && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y tzdata wget tini && rm -rf /var/lib/apt/lists/*
 COPY --from=webbuild /web/dist ./wwwroot
 COPY --from=build /app/publish .
 EXPOSE 5033
-ENTRYPOINT ["dotnet", "Wookashi.FeatureSwitcher.Manager.Api.dll"]
+# tini runs as PID 1 and starts dotnet as its child. Without it, a startup failure (invalid configuration,
+# no database volume) leaves dotnet hanging as PID 1: the kernel ignores the abort signal for PID 1, so the
+# container shows "running" instead of exiting and is never restarted. -s keeps tini quiet when it is not
+# PID 1 itself (e.g. with docker run --init).
+ENTRYPOINT ["tini", "-s", "--", "dotnet", "Wookashi.FeatureSwitcher.Manager.Api.dll"]
