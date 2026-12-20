@@ -52,7 +52,7 @@ import {
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
-import { useFeatureMatrix } from './useFeatureMatrix';
+import { makeApplicationRowKey, useFeatureMatrix } from './useFeatureMatrix';
 import { useTheme } from './theme';
 import { useColumnOrder } from './useColumnOrder';
 import { removeToken, useAuth } from '../../auth';
@@ -73,6 +73,14 @@ import { useUiSettings } from './useUiSettings';
 
 const { Header, Content } = Layout;
 const { Title, Text } = Typography;
+
+// Horizontal space taken in a feature row before its name: the table's tree indent, the placeholder
+// for the expand icon (16 px icon + the 8 px margin set in the page styles) and the name's own margin.
+// The name box may use the rest of the column, so a long name wraps inside it.
+const TREE_INDENT_PX = 24;
+const EXPAND_ICON_SPACE_PX = 16 + 8;
+const FEATURE_NAME_MARGIN_PX = 8;
+const FEATURE_NAME_OFFSET_PX = TREE_INDENT_PX + EXPAND_ICON_SPACE_PX + FEATURE_NAME_MARGIN_PX;
 
 // Tree data structure for the table
 interface TreeRow {
@@ -348,7 +356,7 @@ export default function FeatureMatrixPage() {
     filteredRows.forEach((row) => {
       if (!appMap.has(row.application)) {
         appMap.set(row.application, {
-          key: `app::${row.application}`,
+          key: makeApplicationRowKey(row.application),
           name: row.application,
           isApplication: true,
           application: row.application,
@@ -401,7 +409,7 @@ export default function FeatureMatrixPage() {
           }
           const details = rowDetails(record, orderedNames);
           return (
-            <Space size={6} style={{ marginLeft: 8 }}>
+            <Space size={6} className="feature-name-cell" style={{ marginLeft: FEATURE_NAME_MARGIN_PX }}>
               <Tooltip title={details?.description ? details.description.split('\n')[0] : 'Show details'}>
                 <span
                   className="feature-name-link"
@@ -860,7 +868,7 @@ export default function FeatureMatrixPage() {
               scroll={{ x: 'max-content' }}
               expandable={{
                 defaultExpandAllRows: true,
-                indentSize: 24,
+                indentSize: TREE_INDENT_PX,
               }}
               pagination={false}
               locale={{
@@ -930,6 +938,25 @@ export default function FeatureMatrixPage() {
         }
         .feature-name-link {
           cursor: pointer;
+        }
+        /* A long feature name wraps inside its own box, next to the row indent. Without this the
+           whole name dropped below the indent: it started at the left edge of the column, under an
+           empty first line, and the list looked misaligned. */
+        .ant-table-row-level-1 > td:first-child {
+          white-space: nowrap;
+        }
+        .feature-name-cell {
+          display: inline-flex !important;
+          white-space: normal;
+          max-width: calc(100% - ${FEATURE_NAME_OFFSET_PX}px);
+          vertical-align: top;
+        }
+        .feature-name-cell .ant-space-item {
+          min-width: 0;
+        }
+        .feature-name-cell code {
+          display: inline-block;
+          word-break: break-word;
         }
         .feature-name-link code {
           transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;

@@ -37,8 +37,15 @@ function generateErrorId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+// JSON keeps the parts apart whatever characters the names contain, so "A::B" + "C" and "A" + "B::C"
+// stay different rows; a joined string would merge them. Application rows use a one-element array
+// (makeApplicationRowKey), so they can't collide with feature rows either.
 function makeRowKey(application: string, feature: string): string {
-  return `${application}::${feature}`;
+  return JSON.stringify([application, feature]);
+}
+
+export function makeApplicationRowKey(application: string): string {
+  return JSON.stringify([application]);
 }
 
 export function useFeatureMatrix(): UseFeatureMatrixResult {

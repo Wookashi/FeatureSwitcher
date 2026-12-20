@@ -59,7 +59,7 @@ export type CellState =
 
 // Row in the feature matrix table
 export interface FeatureMatrixRow {
-  key: string; // `${application}::${feature}`
+  key: string; // makeRowKey(application, feature)
   application: string;
   feature: string;
   cells: Record<string, CellState>; // nodeName -> CellState
