@@ -47,7 +47,8 @@ otherwise the nodes can't authenticate to self-register.
 | `Jwt__SecretKey` | _(empty — must be set)_ | HMAC signing key, **≥ 32 chars** |
 | `Jwt__Issuer` | `FeatureSwitcher` | JWT issuer |
 | `Jwt__Audience` | `FeatureSwitcher` | JWT audience |
-| `Jwt__ExpirationMinutes` | `60` | Token lifetime |
+| `Jwt__ExpirationMinutes` | `30` | Token lifetime; renewed while the user is active, so also the idle timeout |
+| `Jwt__MaxSessionMinutes` | `720` | Longest session after login; `0` turns renewal off |
 | `Database__ConnectionString` | `Data Source=/data/fs_manager.db` | SQLite DB path |
 | `AuditLog__Retention` | `365.00:00:00` | Audit log retention (`d.hh:mm:ss`); older entries are deleted at startup and daily. `00:00:00` keeps them indefinitely |
 | `FeatureUsage__UnreadWarningAfter` | `45.00:00:00` | Report features not read for this long as cleanup candidates in the UI; `00:00:00` disables it. Keep the nodes' `NodeConfiguration__UsageRetention` at least this long |

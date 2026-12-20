@@ -31,3 +31,4 @@ A decision that has been accepted is not edited. To change it, write a new ADR a
 | [0004](0004-flags-shared-by-name-on-a-node.md) | Flags are shared by name on a Node | Accepted | 2026-06-10 |
 | [0005](0005-client-keeps-working-when-the-node-is-unavailable.md) | The client keeps working when the Node is unavailable | Accepted | 2026-10-14 |
 | [0006](0006-node-liveness-answers-from-memory-only.md) | Node liveness answers from memory only | Accepted | 2026-10-13 |
+| [0007](0007-manager-session-renewed-while-the-user-is-active.md) | Manager session is renewed while the user is active | Accepted | 2026-12-20 |

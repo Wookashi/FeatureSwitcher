@@ -14,12 +14,15 @@ internal class AuthController : ControllerBase
     private readonly IUserRepository _userRepository;
     private readonly AuthService _authService;
     private readonly IAuditLogRepository _auditLog;
+    private readonly ILogger<AuthController> _logger;
 
-    public AuthController(IUserRepository userRepository, AuthService authService, IAuditLogRepository auditLog)
+    public AuthController(IUserRepository userRepository, AuthService authService, IAuditLogRepository auditLog,
+        ILogger<AuthController> logger)
     {
         _userRepository = userRepository;
         _authService = authService;
         _auditLog = auditLog;
+        _logger = logger;
     }
 
     [HttpGet("setup-required")]
@@ -44,8 +47,7 @@ internal class AuthController : ControllerBase
 
         _auditLog.AddEntry(request.Username.Trim(), "Setup", "Initial admin account created");
 
-        var (token, expiresAt, isSystemAdmin) = _authService.GenerateToken(request.Username.Trim());
-        return Ok(new LoginResponse { Token = token, ExpiresAt = expiresAt, IsSystemAdmin = isSystemAdmin });
+        return Ok(_authService.GenerateToken(request.Username.Trim()));
     }
 
     [HttpPost("login")]
@@ -57,8 +59,43 @@ internal class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        var (token, expiresAt, isSystemAdmin) = _authService.GenerateToken(request.Username);
-        return Ok(new LoginResponse { Token = token, ExpiresAt = expiresAt, IsSystemAdmin = isSystemAdmin });
+        return Ok(_authService.GenerateToken(request.Username));
+    }
+
+    /// <summary>
+    /// Exchanges a valid token for a new one in the same session (ADR 0007). Manager Web calls it only while
+    /// the user is active.
+    /// </summary>
+    [HttpPost("refresh")]
+    [Authorize]
+    public IActionResult Refresh()
+    {
+        if (_authService.TryRenewToken(User, out var response, out var refusal))
+        {
+            return Ok(response);
+        }
+
+        var username = EscapeControlCharacters(User.GetUserName());
+        switch (refusal)
+        {
+            case SessionRenewalRefusal.UserNotFound:
+                _logger.LogWarning("Session of user {Username} not renewed: the user no longer exists. The session ends when its token expires.", username);
+                break;
+            case SessionRenewalRefusal.PasswordChanged:
+                _logger.LogWarning("Session of user {Username} not renewed: the password was changed after the session started. The user has to log in again when the token expires.", username);
+                break;
+            case SessionRenewalRefusal.SessionLimitReached:
+                _logger.LogInformation("Session of user {Username} not renewed: it reached the limit of Jwt:MaxSessionMinutes since login. The user has to log in again.", username);
+                break;
+            case SessionRenewalRefusal.TokenNotRenewable:
+                _logger.LogInformation("Session of user {Username} not renewed: the token was issued before session renewal existed. The user has to log in again when it expires.", username);
+                break;
+            case SessionRenewalRefusal.RenewalDisabled:
+                _logger.LogInformation("Session of user {Username} not renewed: renewal is turned off (Jwt:MaxSessionMinutes = 0).", username);
+                break;
+        }
+
+        return Unauthorized();
     }
 
     [HttpGet("me")]
@@ -91,4 +128,8 @@ internal class AuthController : ControllerBase
 
         return Ok(new { message = "Password changed successfully." });
     }
+
+    /// <summary>Usernames are not restricted, so control characters are escaped before they reach the log.</summary>
+    private static string EscapeControlCharacters(string value)
+        => string.Concat(value.Select(c => char.IsControl(c) ? $"\\u{(int)c:x4}" : c.ToString()));
 }

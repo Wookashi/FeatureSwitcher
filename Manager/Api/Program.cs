@@ -100,7 +100,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             ValidIssuer = jwtSettings.Issuer,
             ValidAudience = jwtSettings.Audience,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
+            // The Manager both issues and validates its tokens, so there is no clock difference to tolerate.
+            // The default 5 minutes would stretch the idle limit (ADR 0007) by that much.
+            ClockSkew = TimeSpan.Zero
         };
     });
 
@@ -124,6 +127,8 @@ logger.LogInformation("Environment: {Environment}", app.Environment.EnvironmentN
 logger.LogInformation("Database: {ConnectionString}", string.IsNullOrEmpty(dbConnectionString) ? "(in-memory)" : $"{dbConnectionString} (configured)");
 logger.LogInformation("JWT Issuer: {Issuer}, Audience: {Audience}, Expiration: {Expiration} min",
     jwtSettings.Issuer, jwtSettings.Audience, jwtSettings.ExpirationMinutes);
+logger.LogInformation("Session renewal: {SessionRenewal}",
+    jwtSettings.MaxSessionMinutes > 0 ? $"while active, up to {jwtSettings.MaxSessionMinutes} min after login" : "disabled");
 var featureUsageSettings = builder.Configuration.GetSection("FeatureUsage").Get<FeatureUsageSettings>() ?? new FeatureUsageSettings();
 logger.LogInformation("Unread feature warning: {UnreadWarningAfter}",
     featureUsageSettings.UnreadWarningAfter > TimeSpan.Zero ? $"after {featureUsageSettings.UnreadWarningAfter}" : "disabled");

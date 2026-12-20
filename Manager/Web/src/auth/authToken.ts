@@ -14,17 +14,33 @@ export function removeToken(): void {
   localStorage.removeItem(IS_ADMIN_KEY);
 }
 
-export function isTokenExpired(): boolean {
+export interface TokenTimes {
+  /** Milliseconds since epoch. */
+  issuedAt: number;
+  /** Milliseconds since epoch. */
+  expiresAt: number;
+}
+
+/** Issue and expiry time of the stored token, or null when there is none or it cannot be read. */
+export function getTokenTimes(): TokenTimes | null {
   const token = getToken();
-  if (!token) return true;
+  if (!token) return null;
 
   try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    // exp is in seconds, Date.now() is in milliseconds
-    return payload.exp * 1000 < Date.now();
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (typeof payload.exp !== 'number') return null;
+    // Claims are in seconds; tokens issued before session renewal have no iat.
+    const expiresAt = payload.exp * 1000;
+    const issuedAt = typeof payload.iat === 'number' ? payload.iat * 1000 : expiresAt;
+    return { issuedAt, expiresAt };
   } catch {
-    return true;
+    return null;
   }
+}
+
+export function isTokenExpired(): boolean {
+  const times = getTokenTimes();
+  return times === null || times.expiresAt < Date.now();
 }
 
 export function setIsSystemAdmin(isSystemAdmin: boolean): void {
