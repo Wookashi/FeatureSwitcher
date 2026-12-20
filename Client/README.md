@@ -279,6 +279,26 @@ Permanent deletion removes the application-feature link. The global flag is dele
 
 So from the client's perspective: flags removed from your application code disappear from that application automatically after the threshold passes without any uses. Shared flags still used by other applications keep their global state.
 
+## How fast a change takes effect
+
+A flag switched in the Manager is written to the Node before the Manager confirms the switch, and the client
+asks the Node on every `IsFeatureEnabledAsync` call; the client keeps no cache of its own. So the next feature
+check after the switch already returns the new state — on a local setup the Node returned it within about
+20 ms of the switch.
+
+A check returns an older state only in these cases:
+
+| Situation | The new state is seen |
+|-----------|-----------------------|
+| The Node didn't respond shortly before the switch (circuit breaker open) | after at most `circuitBreakDuration` (default 30 seconds) |
+| The Node is unreachable | once the Node responds again |
+| The application caches the result itself | after the application's cache expires |
+
+Don't cache feature states in your application: a cache of N minutes delays every switch by up to N
+minutes, and different instances pick it up at different times. A feature check is one short request to the
+Node, bounded by `requestTimeout`; if that is too much for a hot path, read the flag once per request or
+operation instead of caching it for minutes.
+
 ## Resilience
 
 A feature check never throws because the Node is unavailable: the application keeps working, and the

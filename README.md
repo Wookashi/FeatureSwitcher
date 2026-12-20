@@ -39,6 +39,15 @@ client documentation). Clicking a feature name in the Feature Matrix opens a pan
 Hovering a feature name shows the first line of its description. Details are stored per application on
 each Node and replaced on every registration, so the application's code stays the source of truth.
 
+## How fast a change takes effect
+
+A flag switched in the Manager is written to the Node right away, and applications ask the Node on every
+feature check, so they use the new state from their next check (see
+[How fast a change takes effect](./Client/README.md#how-fast-a-change-takes-effect) in the client
+documentation for the exceptions). The Feature Matrix reloads the states every 30 seconds while the page is
+visible, and when you come back to the page after a while, so switches made by other people show up without a
+manual refresh.
+
 ## Cleanup candidates
 
 Feature flags tend to stay in code long after they are needed. The Manager points out two kinds of

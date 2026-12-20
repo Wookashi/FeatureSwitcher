@@ -48,6 +48,41 @@ export function makeApplicationRowKey(application: string): string {
   return JSON.stringify([application]);
 }
 
+/** How often the matrix reloads in the background while the page is visible. */
+export const AUTO_REFRESH_INTERVAL_MS = 30_000;
+
+/**
+ * Where one loading pass writes what it fetches. A visible load (first load, "Refresh") writes straight
+ * into the page state, so rows appear as they arrive. A background load collects everything first and
+ * replaces the page state at once, so the table doesn't flicker or collapse every 30 seconds.
+ */
+interface LoadTarget {
+  signal: AbortSignal;
+  limiter: ConcurrencyLimiter;
+  // nodeName -> applicationName -> featureName -> state
+  cache: Map<string, Map<string, Map<string, boolean>>>;
+  // applicationName -> every feature seen for it on any node so far
+  appFeatures: Map<string, Set<string>>;
+  // null: the list of nodes could not be loaded
+  setNodes: (nodes: NodeDto[] | null) => void;
+  setCell: (application: string, feature: string, nodeName: string, cell: CellState) => void;
+  // null: the node responded
+  setNodeProblem: (nodeName: string, problem: NodeProblem | null) => void;
+  setNodeState: (nodeName: string, state: NodeStateDto) => void;
+  addError: (endpoint: string, message: string) => void;
+  trackRequest: (delta: 1 | -1) => void;
+}
+
+function createError(endpoint: string, message: string): FetchError {
+  return { id: generateErrorId(), timestamp: new Date(), endpoint, message };
+}
+
+function compareRows(a: FeatureMatrixRow, b: FeatureMatrixRow): number {
+  const appCmp = a.application.localeCompare(b.application);
+  if (appCmp !== 0) return appCmp;
+  return a.feature.localeCompare(b.feature);
+}
+
 export function useFeatureMatrix(): UseFeatureMatrixResult {
   const [nodes, setNodes] = useState<NodeDto[]>([]);
   const [rows, setRows] = useState<FeatureMatrixRow[]>([]);
@@ -59,6 +94,14 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const limiterRef = useRef<ConcurrencyLimiter>(new ConcurrencyLimiter(6));
+  // Background load in progress, if any.
+  const backgroundLoadRef = useRef<AbortController | null>(null);
+  const isVisibleLoadRunningRef = useRef(false);
+  const lastLoadAtRef = useRef(0);
+  // Flag switches in progress, and a counter bumped when one starts or ends: a background load that
+  // overlapped a switch may have read the state from before it, so its result is dropped.
+  const switchesInProgressRef = useRef(0);
+  const switchActivityRef = useRef(0);
 
   // Cache: nodeName -> applicationName -> Map(featureName -> boolean)
   const cacheRef = useRef<Map<string, Map<string, Map<string, boolean>>>>(new Map());
@@ -66,13 +109,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
   const appFeaturesRef = useRef<Map<string, Set<string>>>(new Map());
 
   const addError = useCallback((endpoint: string, message: string) => {
-    const error: FetchError = {
-      id: generateErrorId(),
-      timestamp: new Date(),
-      endpoint,
-      message,
-    };
-    setErrors((prev) => [...prev, error]);
+    setErrors((prev) => [...prev, createError(endpoint, message)]);
   }, []);
 
   const updateRowCell = useCallback(
@@ -99,11 +136,7 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
             feature,
             cells: { [nodeName]: cellState },
           };
-          return [...prevRows, newRow].sort((a, b) => {
-            const appCmp = a.application.localeCompare(b.application);
-            if (appCmp !== 0) return appCmp;
-            return a.feature.localeCompare(b.feature);
-          });
+          return [...prevRows, newRow].sort(compareRows);
         }
       });
     },
@@ -139,13 +172,13 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
   );
 
   const fetchFeatures = useCallback(
-    async (nodeId: number, nodeName: string, applicationName: string, signal: AbortSignal) => {
+    async (target: LoadTarget, nodeId: number, nodeName: string, applicationName: string) => {
       const endpoint = `/api/nodes/${nodeId}/applications/${encodeURIComponent(applicationName)}/features`;
 
       try {
-        setPendingRequests((n) => n + 1);
+        target.trackRequest(1);
         const timeoutSignal = AbortSignal.timeout(10000); // 10 second timeout
-        const combinedSignal = AbortSignal.any([signal, timeoutSignal]);
+        const combinedSignal = AbortSignal.any([target.signal, timeoutSignal]);
         const response = await authFetch(endpoint, { signal: combinedSignal });
 
         if (!response.ok) {
@@ -155,24 +188,24 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         const features: FeatureDto[] = await response.json();
 
         // Update cache
-        if (!cacheRef.current.has(nodeName)) {
-          cacheRef.current.set(nodeName, new Map());
+        if (!target.cache.has(nodeName)) {
+          target.cache.set(nodeName, new Map());
         }
-        const nodeCache = cacheRef.current.get(nodeName)!;
+        const nodeCache = target.cache.get(nodeName)!;
         const appCache = new Map<string, boolean>();
         features.forEach((f) => appCache.set(f.name, f.state));
         nodeCache.set(applicationName, appCache);
 
         // Update known features for this application
-        if (!appFeaturesRef.current.has(applicationName)) {
-          appFeaturesRef.current.set(applicationName, new Set());
+        if (!target.appFeatures.has(applicationName)) {
+          target.appFeatures.set(applicationName, new Set());
         }
-        const knownFeatures = appFeaturesRef.current.get(applicationName)!;
+        const knownFeatures = target.appFeatures.get(applicationName)!;
         features.forEach((f) => knownFeatures.add(f.name));
 
         // Update cells for features we received
         features.forEach((f) => {
-          updateRowCell(applicationName, f.name, nodeName, {
+          target.setCell(applicationName, f.name, nodeName, {
             kind: 'value',
             value: f.state,
             lastUsedAt: f.lastUsedAt,
@@ -186,42 +219,42 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         // For features known from other nodes but missing here, mark as unknown
         knownFeatures.forEach((featureName) => {
           if (!appCache.has(featureName)) {
-            updateRowCell(applicationName, featureName, nodeName, {
+            target.setCell(applicationName, featureName, nodeName, {
               kind: 'unknown',
               reason: 'Feature not present on this node',
             });
           }
         });
       } catch (err) {
-        if (signal.aborted) return;
+        if (target.signal.aborted) return;
 
         const message = err instanceof Error ? err.message : 'Unknown error';
-        addError(endpoint, message);
+        target.addError(endpoint, message);
 
         // Mark all known features for this app as unknown for this node
-        const knownFeatures = appFeaturesRef.current.get(applicationName);
+        const knownFeatures = target.appFeatures.get(applicationName);
         if (knownFeatures) {
           knownFeatures.forEach((featureName) => {
-            updateRowCell(applicationName, featureName, nodeName, {
+            target.setCell(applicationName, featureName, nodeName, {
               kind: 'unknown',
               reason: message,
             });
           });
         }
       } finally {
-        setPendingRequests((n) => n - 1);
+        target.trackRequest(-1);
       }
     },
-    [addError, updateRowCell]
+    []
   );
 
   const fetchApplications = useCallback(
-    async (node: NodeDto, signal: AbortSignal) => {
+    async (target: LoadTarget, node: NodeDto) => {
       const endpoint = `/api/nodes/${node.id}/applications`;
 
       try {
         const timeoutSignal = AbortSignal.timeout(10000); // 10 second timeout
-        const combinedSignal = AbortSignal.any([signal, timeoutSignal]);
+        const combinedSignal = AbortSignal.any([target.signal, timeoutSignal]);
         const response = await authFetch(endpoint, { signal: combinedSignal });
 
         if (!response.ok) {
@@ -231,47 +264,33 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         const applications: ApplicationDto[] = await response.json();
 
         // Node responded successfully - mark as reachable
-        setUnreachableNodes((prev) => {
-          if (!prev.has(node.name)) return prev;
-          const next = new Map(prev);
-          next.delete(node.name);
-          return next;
-        });
+        target.setNodeProblem(node.name, null);
 
         // Queue feature fetches for each application
-        applications.forEach((app) => {
-          limiterRef.current.run(() => fetchFeatures(node.id, node.name, app.name, signal));
-        });
+        await Promise.all(applications.map((app) =>
+          target.limiter.run(() => fetchFeatures(target, node.id, node.name, app.name))));
       } catch (err) {
-        if (signal.aborted) return;
+        if (target.signal.aborted) return;
         const message = err instanceof Error ? err.message : 'Unknown error';
-        addError(endpoint, message);
+        target.addError(endpoint, message);
 
         // Mark node as unreachable
-        setUnreachableNodes((prev) => {
-          const next = new Map(prev);
-          next.set(node.name, { message, signatureRejected: isNodeSignatureRejected(err) });
-          return next;
-        });
+        target.setNodeProblem(node.name, { message, signatureRejected: isNodeSignatureRejected(err) });
       }
     },
-    [addError, fetchFeatures]
+    [fetchFeatures]
   );
 
   const fetchNodeState = useCallback(
-    async (node: NodeDto, signal: AbortSignal) => {
+    async (target: LoadTarget, node: NodeDto) => {
       const endpoint = `/api/nodes/${node.id}/state`;
       try {
         const timeoutSignal = AbortSignal.timeout(10000);
-        const combinedSignal = AbortSignal.any([signal, timeoutSignal]);
+        const combinedSignal = AbortSignal.any([target.signal, timeoutSignal]);
         const response = await authFetch(endpoint, { signal: combinedSignal });
         if (!response.ok) return;
         const state: NodeStateDto = await response.json();
-        setNodeStates((prev) => {
-          const next = new Map(prev);
-          next.set(node.name, state);
-          return next;
-        });
+        target.setNodeState(node.name, state);
       } catch {
         // state is best-effort; failure is silent (unreachable status already shown elsewhere)
       }
@@ -280,12 +299,12 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
   );
 
   const fetchNodes = useCallback(
-    async (signal: AbortSignal) => {
+    async (target: LoadTarget) => {
       const endpoint = '/api/nodes';
 
       try {
         const timeoutSignal = AbortSignal.timeout(10000); // 10 second timeout
-        const combinedSignal = AbortSignal.any([signal, timeoutSignal]);
+        const combinedSignal = AbortSignal.any([target.signal, timeoutSignal]);
         const response = await authFetch(endpoint, { signal: combinedSignal });
 
         if (!response.ok) {
@@ -293,29 +312,30 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         }
 
         const nodeList: NodeDto[] = await response.json();
-        setNodes(nodeList);
-        setIsLoadingNodes(false);
+        target.setNodes(nodeList);
 
-        // Start fetching applications and state for each node
-        nodeList.forEach((node) => {
-          fetchApplications(node, signal);
-          fetchNodeState(node, signal);
-        });
+        // Fetch applications and state for each node
+        await Promise.all(nodeList.flatMap((node) => [
+          fetchApplications(target, node),
+          fetchNodeState(target, node),
+        ]));
       } catch (err) {
-        if (signal.aborted) return;
+        if (target.signal.aborted) return;
         const message = err instanceof Error ? err.message : 'Unknown error';
-        addError(endpoint, message);
-        setIsLoadingNodes(false);
+        target.addError(endpoint, message);
+        target.setNodes(null);
       }
     },
-    [addError, fetchApplications, fetchNodeState]
+    [fetchApplications, fetchNodeState]
   );
 
   const refresh = useCallback(() => {
-    // Abort previous requests
+    // Abort previous requests, including a background load
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
+    backgroundLoadRef.current?.abort();
+    backgroundLoadRef.current = null;
     limiterRef.current.clear();
     limiterRef.current = new ConcurrencyLimiter(6);
 
@@ -333,14 +353,110 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
     // Create new abort controller
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    isVisibleLoadRunningRef.current = true;
 
-    fetchNodes(controller.signal);
+    const target: LoadTarget = {
+      signal: controller.signal,
+      limiter: limiterRef.current,
+      cache: cacheRef.current,
+      appFeatures: appFeaturesRef.current,
+      setNodes: (nodeList) => {
+        if (nodeList) setNodes(nodeList);
+        setIsLoadingNodes(false);
+      },
+      setCell: updateRowCell,
+      setNodeProblem: (nodeName, problem) => {
+        setUnreachableNodes((prev) => {
+          if (!problem && !prev.has(nodeName)) return prev;
+          const next = new Map(prev);
+          if (problem) next.set(nodeName, problem);
+          else next.delete(nodeName);
+          return next;
+        });
+      },
+      setNodeState: (nodeName, state) => {
+        setNodeStates((prev) => new Map(prev).set(nodeName, state));
+      },
+      addError,
+      trackRequest: (delta) => setPendingRequests((n) => n + delta),
+    };
+
+    void fetchNodes(target).finally(() => {
+      if (abortControllerRef.current !== controller) return;
+      isVisibleLoadRunningRef.current = false;
+      lastLoadAtRef.current = Date.now();
+    });
+  }, [addError, fetchNodes, updateRowCell]);
+
+  // Reloads everything in the background and replaces the page state at once when done. Skipped while
+  // another load runs; the result is dropped if a visible load, the page closing or a flag switch
+  // happened meanwhile.
+  const refreshInBackground = useCallback(async () => {
+    if (isVisibleLoadRunningRef.current || backgroundLoadRef.current || switchesInProgressRef.current > 0) {
+      return;
+    }
+
+    const controller = new AbortController();
+    backgroundLoadRef.current = controller;
+    const switchActivityAtStart = switchActivityRef.current;
+
+    let loadedNodes: NodeDto[] | null = null;
+    const loadedRows = new Map<string, FeatureMatrixRow>();
+    const loadedProblems = new Map<string, NodeProblem>();
+    const loadedStates = new Map<string, NodeStateDto>();
+    const loadedErrors: FetchError[] = [];
+    const target: LoadTarget = {
+      signal: controller.signal,
+      limiter: new ConcurrencyLimiter(6),
+      cache: new Map(),
+      appFeatures: new Map(),
+      setNodes: (nodeList) => { loadedNodes = nodeList; },
+      setCell: (application, feature, nodeName, cell) => {
+        const key = makeRowKey(application, feature);
+        const row = loadedRows.get(key) ?? { key, application, feature, cells: {} };
+        loadedRows.set(key, { ...row, cells: { ...row.cells, [nodeName]: cell } });
+      },
+      setNodeProblem: (nodeName, problem) => {
+        if (problem) loadedProblems.set(nodeName, problem);
+        else loadedProblems.delete(nodeName);
+      },
+      setNodeState: (nodeName, state) => { loadedStates.set(nodeName, state); },
+      addError: (endpoint, message) => { loadedErrors.push(createError(endpoint, message)); },
+      trackRequest: () => {},
+    };
+
+    try {
+      await fetchNodes(target);
+    } finally {
+      if (backgroundLoadRef.current === controller) backgroundLoadRef.current = null;
+    }
+
+    if (controller.signal.aborted
+        || switchActivityRef.current !== switchActivityAtStart
+        || switchesInProgressRef.current > 0) {
+      return;
+    }
+
+    lastLoadAtRef.current = Date.now();
+    setErrors(loadedErrors);
+    // The list of nodes failed (e.g. the Manager restarts): keep showing the last data with the error.
+    if (!loadedNodes) return;
+
+    cacheRef.current = target.cache;
+    appFeaturesRef.current = target.appFeatures;
+    setNodes(loadedNodes);
+    setUnreachableNodes(loadedProblems);
+    setNodeStates(loadedStates);
+    setRows([...loadedRows.values()].sort(compareRows));
   }, [fetchNodes]);
 
   const toggleFeatureState = useCallback(
     async (nodeId: number, nodeName: string, application: string, feature: string, currentValue: boolean) => {
       const newValue = !currentValue;
       const endpoint = `/api/nodes/${nodeId}/applications/${encodeURIComponent(application)}/features/${encodeURIComponent(feature)}`;
+
+      switchesInProgressRef.current += 1;
+      switchActivityRef.current += 1;
 
       // Set cell to loading
       updateRowCell(application, feature, nodeName, { kind: 'loading' });
@@ -374,6 +490,9 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
         addError(endpoint, message);
         // Mark as unknown on error - we can't confirm the current state
         updateRowCell(application, feature, nodeName, { kind: 'unknown', reason: message });
+      } finally {
+        switchesInProgressRef.current -= 1;
+        switchActivityRef.current += 1;
       }
     },
     [addError, updateFeatureCellsForNode, updateRowCell]
@@ -407,9 +526,33 @@ export function useFeatureMatrix(): UseFeatureMatrixResult {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
+      backgroundLoadRef.current?.abort();
       limiterRef.current.clear();
     };
   }, [refresh]);
+
+  // Keep the states current: other people switch flags too. Reload every 30 seconds while the page is
+  // visible, and right away when the user comes back to a page whose data is older than that.
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshInBackground();
+      }
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible'
+          && Date.now() - lastLoadAtRef.current >= AUTO_REFRESH_INTERVAL_MS) {
+        void refreshInBackground();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [refreshInBackground]);
 
   return {
     nodes,
