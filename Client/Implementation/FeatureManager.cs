@@ -385,21 +385,23 @@ public class FeatureManager : IFeatureManager
 
         if (response.StatusCode == (HttpStatusCode)422)
         {
+            var reason = await ReadProblemDetailAsync(response)
+                ?? $"Node environment doesn't match '{_environmentName}'.";
             _logger.LogError(
-                "Environment mismatch: node environment does not match '{Environment}'",
-                _environmentName);
-            throw new EnvironmentMismatchException($"Node environment doesn't match '{_environmentName}'.");
+                "Feature registration refused because of an environment mismatch: {Reason}",
+                reason);
+            throw new EnvironmentMismatchException(reason);
         }
 
         if (!response.IsSuccessStatusCode)
         {
+            // The Node explains why it refused (e.g. an invalid application name); fall back to the status text.
+            var reason = await ReadProblemDetailAsync(response) ?? response.ReasonPhrase ?? "Registration failed.";
             _logger.Log(
                 (int)response.StatusCode >= 500 ? transientFailureLevel : LogLevel.Error,
                 "Feature registration failed with status {StatusCode}: {Reason}",
-                (int)response.StatusCode, response.ReasonPhrase);
-            throw new RegistrationException(
-                response.ReasonPhrase ?? "Registration failed.",
-                (int)response.StatusCode);
+                (int)response.StatusCode, reason);
+            throw new RegistrationException(reason, (int)response.StatusCode);
         }
 
         _isRegistered = true;
@@ -545,6 +547,9 @@ public class FeatureManager : IFeatureManager
     {
         _isNodeReachable = true;
         Interlocked.Exchange(ref _lastNodeContactTicks, DateTime.UtcNow.Ticks);
+        // Any answer from the Node (registration, synchronization, a feature check) proves it is back, so
+        // feature checks stop serving cached states right away instead of waiting out the circuit break.
+        CloseCircuit();
     }
 
     /// <summary>
@@ -609,6 +614,54 @@ public class FeatureManager : IFeatureManager
         {
             _logger.LogWarning(ex, "Unexpected error while querying state of feature '{FeatureName}'", featureName);
             throw new NodeUnreachableException(ex.Message);
+        }
+    }
+
+    // Longer explanations are cut, so a misbehaving server cannot flood the log.
+    private const int MaxProblemDetailLength = 500;
+
+    /// <summary>
+    /// The "detail" (or else "title") of a problem details response, without control characters, or
+    /// <c>null</c> when the body is not one. Never throws.
+    /// </summary>
+    internal static async Task<string?> ReadProblemDetailAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(body))
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            string? text = null;
+            foreach (var name in new[] { "detail", "title" })
+            {
+                if (document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(value.GetString()))
+                {
+                    text = value.GetString();
+                    break;
+                }
+            }
+
+            if (text is null)
+            {
+                return null;
+            }
+
+            var clean = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+            return clean.Length > MaxProblemDetailLength ? clean.Substring(0, MaxProblemDetailLength) + "…" : clean;
+        }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException or IOException or InvalidOperationException or ObjectDisposedException)
+        {
+            return null;
         }
     }
 

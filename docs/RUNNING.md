@@ -373,7 +373,7 @@ library uses (`POST /applications`, `GET …/state/`, `POST /applications/{app}/
 **An application or feature is missing on the node after registration.**
 The node refuses names that break its URLs, like the client library does: empty names, names
 starting or ending with whitespace, and names containing `/ \ ? # %` or control characters.
-An invalid application name refuses the whole registration (HTTP 422); an invalid feature name
+An invalid application name refuses the whole registration (HTTP 400 with the reason); an invalid feature name
 skips only that feature, the others are registered. The node log names the application, the
 feature and the reason. Long names are still accepted and only logged as a warning.
 

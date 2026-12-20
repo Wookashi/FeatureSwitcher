@@ -97,6 +97,21 @@ public class NodeResilienceTests
         Assert.False(manager.IsNodeReachable);
     }
 
+    [Fact]
+    public async Task SuccessfulRegistration_ClosesTheCircuit_SoChecksReadTheNodeAgainAtOnce()
+    {
+        var node = new FakeNode { Respond = _ => Unreachable() };
+        var manager = CreateManager(node, [new FeatureStateModel("A", initialState: false)]);
+        Assert.False(await manager.IsFeatureEnabledAsync("A")); // opens the circuit (default 30 s)
+
+        // The Node is back: registration succeeds and the state was changed to true meanwhile.
+        node.Respond = r => r.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.Created) : State(true);
+        await manager.RegisterFeaturesOnNodeAsync();
+
+        Assert.True(await manager.IsFeatureEnabledAsync("A")); // read from the Node, not the cached false
+        Assert.True(manager.IsNodeReachable);
+    }
+
     #endregion
 
     #region Status
@@ -227,6 +242,41 @@ public class NodeResilienceTests
 
         Assert.Equal(expected, result.Status);
         Assert.Equal(registered, result.Data["registered"]);
+    }
+
+    private static Task<HealthCheckResult> CheckHealth(FeatureManager manager)
+    {
+        var check = new FeatureSwitcherHealthCheck(manager);
+        return check.CheckHealthAsync(new HealthCheckContext
+        {
+            Registration = new HealthCheckRegistration("feature-switcher", check, HealthStatus.Degraded, null),
+        });
+    }
+
+    [Fact]
+    public async Task HealthCheck_NodeNeverAnswered_SaysAllFeaturesUseInitialStates()
+    {
+        var node = new FakeNode { Respond = _ => Unreachable() };
+        var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
+        await Assert.ThrowsAnyAsync<Exception>(() => manager.RegisterFeaturesOnNodeAsync());
+
+        var result = await CheckHealth(manager);
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("has not answered since startup: all features use their initial states", result.Description);
+    }
+
+    [Fact]
+    public async Task HealthCheck_NodeAnswersButRefusedRegistration_SaysOnlyNewFeaturesUseInitialStates()
+    {
+        var node = new FakeNode { Respond = _ => new HttpResponseMessage(HttpStatusCode.BadRequest) };
+        var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
+        await Assert.ThrowsAnyAsync<Exception>(() => manager.RegisterFeaturesOnNodeAsync());
+
+        var result = await CheckHealth(manager);
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Contains("Features are not registered on the Node: features new to the Node use their initial states", result.Description);
     }
 
     [Fact]

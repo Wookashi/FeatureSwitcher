@@ -293,7 +293,7 @@ A check returns an older state only in these cases:
 
 | Situation | The new state is seen |
 |-----------|-----------------------|
-| The Node didn't respond shortly before the switch (circuit breaker open) | after at most `circuitBreakDuration` (default 30 seconds) |
+| The Node didn't respond shortly before the switch (circuit breaker open) | after at most `circuitBreakDuration` (default 30 seconds), or earlier when a background registration or state synchronization reaches the Node |
 | The Node is unreachable | once the Node responds again |
 | The application caches the result itself | after the application's cache expires |
 
@@ -417,7 +417,9 @@ If a request to the Node fails or times out, the client opens a circuit breaker 
 `circuitBreakDuration` (default 30 seconds): during that window, `IsFeatureEnabledAsync` returns the
 cached state immediately without contacting the Node again. This keeps a prolonged Node/Manager
 outage from costing every single feature check the full `requestTimeout`. Once the window elapses,
-the next check tries the Node again and closes the breaker on success.
+the next check tries the Node again and closes the breaker on success. Any other successful request
+to the Node closes it earlier: a background registration retry or a state file synchronization that
+succeeds means feature checks read the Node again right away.
 
 ```csharp
 var config = new FeatureSwitcherBasicClientConfiguration(

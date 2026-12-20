@@ -52,6 +52,16 @@ public sealed class FeatureSwitcherHealthCheck : IHealthCheck
                 data: data));
         }
 
+        if (!_featureManager.IsRegistered && lastContact is null)
+        {
+            return Task.FromResult(new HealthCheckResult(
+                failureStatus,
+                "The Node has not answered since startup: all features use their initial states. " +
+                "Registration is retried in the background.",
+                data: data));
+        }
+
+        // The Node answers, but registration did not succeed (e.g. it was refused).
         if (!_featureManager.IsRegistered)
         {
             return Task.FromResult(new HealthCheckResult(

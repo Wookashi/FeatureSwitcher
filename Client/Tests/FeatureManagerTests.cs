@@ -21,7 +21,8 @@ public class FeatureManagerTests
         return factoryMock;
     }
 
-    private static void SetupRegistrationEndpoint(Mock<HttpMessageHandler> handlerMock, HttpStatusCode statusCode = HttpStatusCode.Created)
+    private static void SetupRegistrationEndpoint(Mock<HttpMessageHandler> handlerMock, HttpStatusCode statusCode = HttpStatusCode.Created,
+        string? problemBody = null)
     {
         handlerMock
             .Protected()
@@ -34,10 +35,13 @@ public class FeatureManagerTests
                 ),
                 ItExpr.IsAny<CancellationToken>()
             )
-            .ReturnsAsync(new HttpResponseMessage
+            .ReturnsAsync(() => new HttpResponseMessage
             {
                 StatusCode = statusCode,
                 ReasonPhrase = statusCode == HttpStatusCode.Created ? "Created" : "Error",
+                Content = problemBody is null
+                    ? new StringContent(string.Empty)
+                    : new StringContent(problemBody, System.Text.Encoding.UTF8, "application/problem+json"),
             });
     }
 
@@ -426,6 +430,65 @@ public class FeatureManagerTests
             () => manager.RegisterFeaturesOnNodeAsync());
 
         Assert.Equal((int)HttpStatusCode.BadRequest, exception.Code);
+    }
+
+    [Fact]
+    public async Task RegisterFeaturesOnNodeAsync_422_ReportsTheEnvironmentsGivenByTheNode()
+    {
+        var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        SetupRegistrationEndpoint(handlerMock, (HttpStatusCode)422,
+            """{"title":"Environment mismatch","detail":"Node environment is 'uat', but request environment is 'production'.","status":422}""");
+        var manager = CreateFeatureManager(new List<IFeatureStateModel>(), CreateMockHttpClientFactory(handlerMock));
+
+        var exception = await Assert.ThrowsAsync<EnvironmentMismatchException>(() => manager.RegisterFeaturesOnNodeAsync());
+
+        Assert.Equal("Node environment is 'uat', but request environment is 'production'.", exception.Message);
+    }
+
+    [Fact]
+    public async Task RegisterFeaturesOnNodeAsync_400_ReportsTheReasonGivenByTheNode_NotAnEnvironmentMismatch()
+    {
+        var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        SetupRegistrationEndpoint(handlerMock, HttpStatusCode.BadRequest,
+            """{"title":"Invalid application name","detail":"The application name contains '/', which breaks the node's URLs; use letters, digits, '_', '-' and '.'. Nothing was registered.","status":400}""");
+        var manager = CreateFeatureManager(new List<IFeatureStateModel>(), CreateMockHttpClientFactory(handlerMock));
+
+        var exception = await Assert.ThrowsAsync<RegistrationException>(() => manager.RegisterFeaturesOnNodeAsync());
+
+        Assert.Equal(400, exception.Code);
+        Assert.StartsWith("The application name contains '/'", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("[1,2]")]
+    [InlineData("{\"status\":400}")]
+    public async Task RegisterFeaturesOnNodeAsync_WithoutAProblemBody_FallsBackToTheStatusText(string body)
+    {
+        var handlerMock = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        SetupRegistrationEndpoint(handlerMock, HttpStatusCode.BadRequest, body);
+        var manager = CreateFeatureManager(new List<IFeatureStateModel>(), CreateMockHttpClientFactory(handlerMock));
+
+        var exception = await Assert.ThrowsAsync<RegistrationException>(() => manager.RegisterFeaturesOnNodeAsync());
+
+        Assert.Equal("Error", exception.Message);
+    }
+
+    [Fact]
+    public async Task ReadProblemDetail_RemovesControlCharacters_AndCutsLongText()
+    {
+        var detail = "Bad\nname " + new string('x', 600);
+        using var response = new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { detail })),
+        };
+
+        var text = await FeatureManager.ReadProblemDetailAsync(response);
+
+        Assert.StartsWith("Bad name x", text);
+        Assert.Equal(501, text!.Length);
+        Assert.EndsWith("…", text);
     }
 
     [Fact]

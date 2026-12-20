@@ -43,7 +43,7 @@ public sealed class NodeRegistrationNameTests : IDisposable
     {
         var response = await Register(appName, "Valid");
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("application name", problem.GetProperty("detail").GetString());
     }

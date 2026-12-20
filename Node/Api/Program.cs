@@ -183,10 +183,11 @@ app.MapPost("/applications",
                 logger.LogError(
                     "Registration refused: the application name '{AppName}' {Problem}. Nothing was registered; rename the application ({Hint})",
                     NameRules.ForLog(registerModel.AppName), appNameProblem, NameRules.AllowedHint);
+                // 400, not 422: clients read 422 from this endpoint as an environment mismatch.
                 return Results.Problem(
                     title: "Invalid application name",
                     detail: $"The application name {appNameProblem}; {NameRules.AllowedHint}. Nothing was registered.",
-                    statusCode: StatusCodes.Status422UnprocessableEntity);
+                    statusCode: StatusCodes.Status400BadRequest);
             }
 
             var validFeatures = new List<RegisterFeatureStateModel>();
@@ -241,6 +242,7 @@ app.MapPost("/applications",
     .WithTags("Client")
     .AllowWithoutManagerSignature()
     .Produces(StatusCodes.Status201Created)
+    .ProducesProblem(StatusCodes.Status400BadRequest)
     .ProducesProblem(StatusCodes.Status409Conflict)
     .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
