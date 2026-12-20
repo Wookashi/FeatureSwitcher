@@ -77,6 +77,12 @@ internal sealed class FeatureService
         return _featureRepository.GetFeatureState(application, featureName);
     }
 
+    /// <summary>Not a use of the features: nothing is recorded (ADR 0009).</summary>
+    internal Dictionary<string, bool> GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames)
+    {
+        return _featureRepository.GetFeatureStates(application, featureNames);
+    }
+
     internal FeatureUpdateResultDto UpdateFeature(ApplicationDto application, FeatureDto feature)
     {
         return _featureRepository.UpdateFeature(application, feature);

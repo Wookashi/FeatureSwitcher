@@ -41,4 +41,22 @@ public interface IFeatureSwitcherBasicClientConfiguration
     /// every feature check the full <see cref="RequestTimeout"/>.
     /// </summary>
     TimeSpan CircuitBreakDuration { get; }
+
+    /// <summary>
+    /// File where the client saves the feature states it synchronizes from the Node every
+    /// <see cref="StateSyncInterval"/>, and from which it takes the states at startup until the Node
+    /// answers. <c>null</c> (default): nothing is saved, as before. In a container, put the file on a volume.
+    /// </summary>
+    string? StateFilePath { get; }
+
+    /// <summary>
+    /// A state file synchronized longer ago than this is ignored at startup, and features use their initial
+    /// states. <c>null</c> (default): a file of any age is used; its age is logged.
+    /// </summary>
+    TimeSpan? MaxStateFileAge { get; }
+
+    /// <summary>
+    /// How often the states are synchronized from the Node into <see cref="StateFilePath"/>. Default 1 hour.
+    /// </summary>
+    TimeSpan StateSyncInterval { get; }
 }

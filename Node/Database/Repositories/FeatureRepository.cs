@@ -103,6 +103,24 @@ internal sealed class FeatureRepository : IFeatureRepository
         return featureEntity?.IsEnabled ?? throw new FeatureNotFoundException("Feature not found");
     }
 
+    public Dictionary<string, bool> GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames)
+    {
+        if (featureNames.Count == 0)
+        {
+            return new Dictionary<string, bool>(StringComparer.Ordinal);
+        }
+
+        return _context.ApplicationFeatures
+            .Where(link => link.Application.Name == application.Name
+                           && link.Status == EntityStatus.Active
+                           && link.Feature.Status == EntityStatus.Active
+                           && featureNames.Contains(link.Feature.Name))
+            .Select(link => new { link.Feature.Name, link.Feature.IsEnabled })
+            .AsEnumerable()
+            .GroupBy(f => f.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().IsEnabled, StringComparer.Ordinal);
+    }
+
     // ---- Mutations ----
 
     public void RegisterApplication(ApplicationDto application, List<FeatureDto> features)

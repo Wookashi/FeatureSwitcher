@@ -57,7 +57,7 @@ public static class ConfigureServicesExtensions
             var logger = serviceProvider.GetService<ILogger<FeatureManager>>();
 
             // Only the built-in configuration can carry the legacy application-name exception.
-            return new FeatureManager(
+            var featureManager = new FeatureManager(
                 configuration.ApplicationName,
                 configuration.EnvironmentName,
                 configuration.NodeAddress,
@@ -67,6 +67,14 @@ public static class ConfigureServicesExtensions
                 configuration.RequestTimeout,
                 configuration.CircuitBreakDuration,
                 allowLegacyApplicationName: configuration is FeatureSwitcherBasicClientConfiguration { LegacyApplicationNameAllowed: true });
+
+            if (configuration.StateFilePath is { } stateFilePath)
+            {
+                UseStateFile(featureManager, configuration, stateFilePath,
+                    serviceProvider.GetService<ILoggerFactory>()?.CreateLogger<FeatureStateSyncService>());
+            }
+
+            return featureManager;
         });
 
         services.AddSingleton<IFeatureManager>(sp => sp.GetRequiredService<FeatureManager>());
@@ -75,6 +83,54 @@ public static class ConfigureServicesExtensions
             configuration.AllowStartWithoutNode,
             sp.GetService<ILogger<FeatureSwitcherStartupService>>()));
 
+        // After the startup service, so the first synchronization runs once registration was attempted.
+        if (configuration.StateFilePath is { } path)
+        {
+            services.AddSingleton<IHostedService>(sp => new FeatureStateSyncService(
+                sp.GetRequiredService<FeatureManager>(),
+                configuration.ApplicationName,
+                configuration.EnvironmentName,
+                path,
+                configuration.StateSyncInterval,
+                sp.GetService<ILogger<FeatureStateSyncService>>()));
+        }
+
         return services;
+    }
+
+    /// <summary>Takes the states from the state file at startup, if it can be used (ADR 0009).</summary>
+    private static void UseStateFile(
+        FeatureManager featureManager,
+        IFeatureSwitcherBasicClientConfiguration configuration,
+        string stateFilePath,
+        ILogger? logger)
+    {
+        logger ??= Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        var now = DateTimeOffset.UtcNow;
+        var result = FeatureStateFile.Read(
+            stateFilePath, configuration.ApplicationName, configuration.EnvironmentName, configuration.MaxStateFileAge, now);
+
+        if (result.States is null)
+        {
+            if (result.Missing)
+            {
+                logger.LogInformation(
+                    "State file {StateFilePath} does not exist yet; it is written at the first synchronization with the Node. Until the Node answers, features use their initial states.",
+                    stateFilePath);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "State file {StateFilePath} is not used because {Problem}. Until the Node answers, features use their initial states.",
+                    stateFilePath, result.Problem);
+            }
+
+            return;
+        }
+
+        var applied = featureManager.UseStatesFromFile(result.States, result.SynchronizedAt!.Value);
+        logger.LogInformation(
+            "Took the states of {Applied} feature(s) from the state file {StateFilePath}, synchronized at {SynchronizedAt:u} ({Age} ago). They are used until the Node answers.",
+            applied, stateFilePath, result.SynchronizedAt.Value, now - result.SynchronizedAt.Value);
     }
 }

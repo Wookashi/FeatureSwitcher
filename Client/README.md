@@ -96,6 +96,9 @@ if (await featureManager.IsFeatureEnabledAsync("DarkMode"))
 | `allowStartWithoutNode` | Optional. When `true`, the host starts even if the Node is unreachable during startup registration. Features serve their `initialState` until the Node becomes reachable, and registration is retried in the background. Use it deliberately, see [Resilience](#resilience). Defaults to `false`. |
 | `requestTimeout` | Optional. Maximum time to wait for a single request to the Node before treating it as unreachable and falling back to the cached state. Defaults to 3 seconds. |
 | `circuitBreakDuration` | Optional. After the Node is found unreachable, how long to keep serving cached state without contacting the Node again. Defaults to 30 seconds. |
+| `stateFilePath` | Optional. File where synchronized feature states are saved and read from at startup, see [State file](#state-file). Defaults to `null` (off). |
+| `maxStateFileAge` | Optional. A state file synchronized longer ago is ignored. Must not be shorter than `stateSyncInterval`. Defaults to `null` (no limit). |
+| `stateSyncInterval` | Optional. How often states are synchronized into the state file, from 1 minute to 24 hours. Defaults to 1 hour. |
 
 `AddFeatureFlags` also takes the list of features to manage.
 
@@ -309,11 +312,11 @@ depends on the situation:
 |-----------|---------------------------------|
 | The Node responds | the current state set in the Manager |
 | The Node stops responding after the feature was read | the **last known** state (kept in memory) |
-| The application started without the Node (`allowStartWithoutNode`) and hasn't reached it since | the **`initialState`** from code |
+| The application started without the Node (`allowStartWithoutNode`) and hasn't reached it since | the state from the [state file](#state-file) if one is configured and usable, otherwise the **`initialState`** from code |
 | The Node responds, but doesn't know the feature (not registered there yet) | the last known state, or `initialState`; other features are not affected |
 
 The last known state lives in the application's memory only, so a restart while the Node is unreachable
-falls back to `initialState`.
+falls back to `initialState` — unless a [state file](#state-file) is configured.
 
 ### Choosing `initialState`
 
@@ -352,6 +355,41 @@ states is worse than not starting; if you enable it, choose safe `initialState` 
 monitor the [health check](#health-check). Applications that create `FeatureManager` manually (without
 `AddFeatureFlags`) have to retry `RegisterFeaturesOnNodeAsync` themselves.
 
+### State file
+
+With `stateFilePath`, the client keeps the feature states on disk, so an application restarted while the
+Node is unavailable (with `allowStartWithoutNode`) uses the states from before the restart instead of
+`initialState`:
+
+```csharp
+var config = new FeatureSwitcherBasicClientConfiguration(
+    applicationName: "MyApp",
+    environmentName: "Production",
+    nodeAddress: new Uri("http://localhost:8081/"),
+    allowStartWithoutNode: true,
+    stateFilePath: "/data/feature-states.json",
+    maxStateFileAge: TimeSpan.FromDays(7)); // optional
+```
+
+- **Synchronization:** right after startup and then every `stateSyncInterval` (default 1 hour), the client
+  asks the Node for the states of all its features in one request and writes the file. Feature checks
+  never write it. The Node does not count this request as a use of the features, so cleanup candidates
+  and read statistics are not affected.
+- **At startup** the states come from the Node; until it answers, from the file; for features not in the
+  file, from `initialState`. The file is used only for the same application and environment and, with
+  `maxStateFileAge`, only if it was synchronized within that time. The log says whether the file was used
+  and how old it is.
+- **Freshness:** a restart during a Node outage brings back the states of the last synchronization, so
+  changes made in the Manager since then (at most one `stateSyncInterval`) are missing until the Node
+  answers.
+- **Requires a Node with state synchronization.** With an older Node the client logs a warning once and
+  writes no file; everything else works as before. It checks again every `stateSyncInterval`, so after
+  the Node is updated the file is written without restarting the application.
+- **Containers:** put the file on a volume, otherwise it is lost with the container.
+- **Protect the file** like the application's configuration: whoever can write it can change feature
+  states for the time of a Node outage.
+- Works only with `AddFeatureFlags`.
+
 ### Health check
 
 `AddFeatureSwitcher` adds an ASP.NET Core health check that reports whether feature states come from the
@@ -363,7 +401,7 @@ services.AddHealthChecks().AddFeatureSwitcher();
 
 It is `Healthy` when the features are registered and the latest request to the Node got a response, and
 `Degraded` otherwise, with a description saying whether the application uses initial or last known
-states. It sends no request of its own: it reports the outcome of the latest registration and feature
+states, or states from the [state file](#state-file). It sends no request of its own: it reports the outcome of the latest registration and feature
 check. The default status `Degraded` is deliberate — the application keeps working, and restarting it or
 taking it out of rotation because of a Node outage would only reset features to their initial states.
 Pass `failureStatus: HealthStatus.Unhealthy` if your setup requires the current states. The same

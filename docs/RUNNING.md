@@ -366,8 +366,8 @@ them`. Upgrade the Manager (recommended — always upgrade the Manager first), o
 `ManagerSettings__AllowLegacyManager=true` on the node until the Manager is upgraded, then remove it.
 
 **Calling a node's API directly answers 401.**
-Every node endpoint accepts only requests signed by the Manager, except the two the client
-library uses (`POST /applications`, `GET …/state/`) and the health checks (`/health`,
+Every node endpoint accepts only requests signed by the Manager, except the three the client
+library uses (`POST /applications`, `GET …/state/`, `POST /applications/{app}/states`) and the health checks (`/health`,
 `/health/live`). Change flags through the Manager UI or the Manager API.
 
 **An application or feature is missing on the node after registration.**

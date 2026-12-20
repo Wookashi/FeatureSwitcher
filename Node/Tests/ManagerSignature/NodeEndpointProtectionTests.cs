@@ -14,11 +14,12 @@ namespace Wookashi.FeatureSwitcher.Node.Database.Tests.ManagerSignature;
 /// </summary>
 public sealed class NodeEndpointProtectionTests : IDisposable
 {
-    /// <summary>The only endpoints reachable without the Manager's signature: the NuGet client's two and the health checks.</summary>
+    /// <summary>The only endpoints reachable without the Manager's signature: the NuGet client's three and the health checks.</summary>
     private static readonly string[] ExpectedOpenEndpoints =
     [
         "POST /applications",
         "GET /applications/{applicationName}/features/{featureName}/state/",
+        "POST /applications/{applicationName}/states",
         "* /health",
         "* /health/live",
     ];

@@ -40,6 +40,7 @@ public class FeatureManager : IFeatureManager
     private volatile bool _isRegistered;
     private volatile bool _isNodeReachable;
     private long _lastNodeContactTicks;
+    private long _statesFromFileSynchronizedAtTicks;
 
     // Features the Node answered 404 for, so the warning is logged once per feature, not on every read.
     private readonly ConcurrentDictionary<string, byte> _notRegisteredWarned = new(StringComparer.Ordinal);
@@ -66,6 +67,19 @@ public class FeatureManager : IFeatureManager
         get
         {
             var ticks = Interlocked.Read(ref _lastNodeContactTicks);
+            return ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
+        }
+    }
+
+    /// <summary>
+    /// When the states taken from the state file at startup were synchronized (UTC), or <c>null</c> if no
+    /// state file was used (ADR 0009).
+    /// </summary>
+    internal DateTimeOffset? StatesFromFileSynchronizedAt
+    {
+        get
+        {
+            var ticks = Interlocked.Read(ref _statesFromFileSynchronizedAtTicks);
             return ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
         }
     }
@@ -392,6 +406,91 @@ public class FeatureManager : IFeatureManager
         _logger.LogInformation(
             "Successfully registered {FeatureCount} feature(s) for app '{AppName}' on node {NodeAddress}",
             _features.Count, _appName, _nodeAddress);
+    }
+
+    /// <summary>
+    /// Takes the states read from the state file at startup as the last known states, so a start without the
+    /// Node uses them instead of the initial states (ADR 0009). Features missing from the file keep their
+    /// initial states; states of features no longer managed are ignored. Returns how many features took a state.
+    /// </summary>
+    internal int UseStatesFromFile(IReadOnlyDictionary<string, bool> states, DateTimeOffset synchronizedAt)
+    {
+        var applied = 0;
+        foreach (var feature in _features)
+        {
+            if (states.TryGetValue(feature.Name, out var state))
+            {
+                feature.Model.CurrentLocalState = state;
+                applied++;
+            }
+        }
+
+        Interlocked.Exchange(ref _statesFromFileSynchronizedAtTicks, synchronizedAt.UtcTicks);
+        return applied;
+    }
+
+    /// <summary>
+    /// Asks the Node for the states of all managed features in one request that the Node does not count as a
+    /// use (ADR 0009), and takes them as the last known states. Returns <c>null</c> when the Node has no such
+    /// endpoint (an older Node).
+    /// </summary>
+    /// <exception cref="NodeUnreachableException">The Node did not respond or answered with an error.</exception>
+    internal async Task<IReadOnlyDictionary<string, bool>?> SynchronizeStatesAsync(CancellationToken cancellationToken)
+    {
+        using var cts = CreateRequestCts(cancellationToken);
+        HttpResponseMessage response;
+        try
+        {
+            var httpClient = _httpClientFactory.CreateClient(NodeHttpClientName);
+            var content = new StringContent(
+                JsonSerializer.Serialize(_features.Select(f => f.Name).ToList()),
+                Encoding.UTF8,
+                "application/json");
+            response = await httpClient.PostAsync(
+                $"{_nodeAddress}applications/{Uri.EscapeDataString(_appName)}/states", content, cts.Token);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new NodeUnreachableException(ex.Message);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new NodeUnreachableException($"Node did not respond within {_requestTimeout}.");
+        }
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            MarkNodeContact();
+            return null;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new NodeUnreachableException(
+                $"Node answered {(int)response.StatusCode} {response.ReasonPhrase} to the state synchronization.");
+        }
+
+        Dictionary<string, bool>? states;
+        try
+        {
+            states = JsonSerializer.Deserialize<Dictionary<string, bool>>(await response.Content.ReadAsStringAsync());
+        }
+        catch (JsonException ex)
+        {
+            throw new NodeUnreachableException($"Node answered the state synchronization with an unexpected body: {ex.Message}");
+        }
+
+        MarkNodeContact();
+        states ??= new Dictionary<string, bool>();
+        foreach (var feature in _features)
+        {
+            if (states.TryGetValue(feature.Name, out var state))
+            {
+                feature.Model.CurrentLocalState = state;
+            }
+        }
+
+        return states;
     }
 
     /// <summary>

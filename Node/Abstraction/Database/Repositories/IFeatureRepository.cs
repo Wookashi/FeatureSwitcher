@@ -18,6 +18,13 @@ public interface IFeatureRepository
 
     public bool GetFeatureState(ApplicationDto application, string featureName);
 
+    /// <summary>
+    /// States of the named features of the application, for the client's background synchronization
+    /// (ADR 0009). Only Active links to Active features; names that don't match are left out. Read-only: it is
+    /// not a use of the features, so it neither records usage nor restores anything pending deletion.
+    /// </summary>
+    public Dictionary<string, bool> GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames);
+
     // ---- Mutations ----
 
     /// <summary>

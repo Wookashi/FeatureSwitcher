@@ -305,6 +305,45 @@ app.MapGet("/applications/{applicationName}/features/{featureName}/state/", (str
     .Produces(StatusCodes.Status200OK)
     .ProducesProblem(StatusCodes.Status400BadRequest);
 
+app.MapPost("/applications/{applicationName}/states",
+        (string applicationName, [Microsoft.AspNetCore.Mvc.FromBody] string[]? featureNames, IFeatureRepository featureRepository) =>
+        {
+            if (featureNames is null)
+            {
+                return Results.Problem(
+                    title: "Missing feature names",
+                    detail: "The body must be a JSON array of feature names.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            if (featureNames.Length > MaxFeatureStatesPerRequest)
+            {
+                logger.LogWarning(
+                    "State synchronization for app {AppName} refused: {Count} feature names requested, at most {Max} are allowed per request",
+                    NameRules.ForLog(applicationName), featureNames.Length, MaxFeatureStatesPerRequest);
+                return Results.Problem(
+                    title: "Too many feature names",
+                    detail: $"At most {MaxFeatureStatesPerRequest} feature names are allowed per request.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            // Names that cannot be registered cannot match; they are left out like unknown ones.
+            var validNames = featureNames
+                .Where(name => NameRules.WhyInvalid(name) is null)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var featureService = new FeatureService(featureRepository);
+            var states = featureService.GetFeatureStates(new ApplicationDto(applicationName), validNames);
+            logger.LogDebug("State synchronization for app {AppName}: {Found} of {Requested} feature(s) found",
+                NameRules.ForLog(applicationName), states.Count, featureNames.Length);
+            return Results.Ok(states);
+        })
+    .WithDescription("Used by the client's background synchronization (ADR 0009). Returns the states of the named features of the application; unknown names are left out. Not counted as a use of the features.")
+    .WithTags("Client")
+    .AllowWithoutManagerSignature()
+    .Produces<Dictionary<string, bool>>(StatusCodes.Status200OK)
+    .ProducesProblem(StatusCodes.Status400BadRequest);
+
 app.MapPut("/applications/{applicationName}/features/{featureName}",
         (string applicationName, string featureName, FeatureStateModel featureState, IFeatureRepository featureRepository) =>
         {
@@ -415,3 +454,9 @@ app.MapDelete("/applications/{applicationName}/pending",
     .ProducesProblem(StatusCodes.Status409Conflict);
 
 app.Run();
+
+partial class Program
+{
+    /// <summary>Upper bound for one state synchronization request (ADR 0009).</summary>
+    internal const int MaxFeatureStatesPerRequest = 1000;
+}

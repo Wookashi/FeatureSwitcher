@@ -35,7 +35,22 @@ public sealed class FeatureSwitcherHealthCheck : IHealthCheck
             ["nodeReachable"] = _featureManager.IsNodeReachable,
             ["lastNodeContactAt"] = lastContact?.ToString("o") ?? "never",
         };
+        // Until the Node answers for the first time, states come from the state file, if one was used.
+        var fileSynchronizedAt = lastContact is null ? _featureManager.StatesFromFileSynchronizedAt : null;
+        if (fileSynchronizedAt is not null)
+        {
+            data["statesFromFileSynchronizedAt"] = fileSynchronizedAt.Value.ToString("o");
+        }
         var failureStatus = context.Registration.FailureStatus;
+
+        if (fileSynchronizedAt is not null && (!_featureManager.IsRegistered || !_featureManager.IsNodeReachable))
+        {
+            return Task.FromResult(new HealthCheckResult(
+                failureStatus,
+                $"The Node has not answered since startup: features use the states from the state file synchronized at " +
+                $"{fileSynchronizedAt.Value:u}, or their initial states if the file has none.",
+                data: data));
+        }
 
         if (!_featureManager.IsRegistered)
         {

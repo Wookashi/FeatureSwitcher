@@ -52,11 +52,26 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
         }
         catch (Exception ex) when (_allowStartWithoutNode && IsTransient(ex))
         {
-            _logger.LogWarning(
-                ex,
-                "Feature registration failed at startup. The application starts anyway (allowStartWithoutNode): " +
-                "features use their initial states until the Node is reachable, and features new to the Node " +
-                "until registration succeeds. Registration is retried in the background.");
+            // The state file, when used, was read when the FeatureManager was created, i.e. before this runs.
+            if (_featureManager.StatesFromFileSynchronizedAt is { } synchronizedAt)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Feature registration failed at startup. The application starts anyway (allowStartWithoutNode): " +
+                    "features use the states from the state file synchronized at {SynchronizedAt:u} until the Node is " +
+                    "reachable (features missing from the file use their initial states), and features new to the Node " +
+                    "until registration succeeds. Registration is retried in the background.",
+                    synchronizedAt);
+            }
+            else
+            {
+                _logger.LogWarning(
+                    ex,
+                    "Feature registration failed at startup. The application starts anyway (allowStartWithoutNode): " +
+                    "features use their initial states until the Node is reachable, and features new to the Node " +
+                    "until registration succeeds. Registration is retried in the background.");
+            }
+
             _retryTask = Task.Run(() => RetryRegistrationAsync(_stopping.Token));
         }
     }

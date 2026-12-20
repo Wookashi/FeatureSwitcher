@@ -1,0 +1,150 @@
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Wookashi.FeatureSwitcher.Client.Abstraction.Exceptions;
+
+namespace Wookashi.FeatureSwitcher.Client.Implementation;
+
+/// <summary>
+/// Synchronizes the feature states from the Node into the state file once after startup and then every
+/// interval (ADR 0009). It runs separately from feature checks: they never write the file, and a failure here
+/// never reaches the application.
+/// </summary>
+internal sealed class FeatureStateSyncService : IHostedService
+{
+    private readonly FeatureManager _featureManager;
+    private readonly string _applicationName;
+    private readonly string _environmentName;
+    private readonly string _stateFilePath;
+    private readonly TimeSpan _interval;
+    private readonly ILogger<FeatureStateSyncService> _logger;
+    private readonly CancellationTokenSource _stopping = new();
+    private Task? _loop;
+
+    // Whether the last attempt wrote the file. The first successful write, and the first one after a failure,
+    // are logged at Information so the log shows the file works; the routine ones after that at Debug.
+    private bool _lastWriteSucceeded;
+
+    // An older Node is reported once; synchronization keeps trying every interval, so the file starts being
+    // written as soon as the Node is updated, without restarting the application.
+    private bool _olderNodeReported;
+
+    public FeatureStateSyncService(
+        FeatureManager featureManager,
+        string applicationName,
+        string environmentName,
+        string stateFilePath,
+        TimeSpan interval,
+        ILogger<FeatureStateSyncService>? logger = null)
+    {
+        _featureManager = featureManager;
+        _applicationName = applicationName;
+        _environmentName = environmentName;
+        _stateFilePath = stateFilePath;
+        _interval = interval;
+        _logger = logger ?? NullLogger<FeatureStateSyncService>.Instance;
+    }
+
+    /// <summary>Completes when the background loop has ended; for tests.</summary>
+    internal Task Completion => _loop ?? Task.CompletedTask;
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Runs in the background so startup does not wait for the Node or the disk.
+        _loop = Task.Run(() => RunAsync(_stopping.Token));
+        return Task.CompletedTask;
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _stopping.Cancel();
+        try
+        {
+            await Completion;
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on shutdown.
+        }
+
+        _stopping.Dispose();
+    }
+
+    private async Task RunAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await SynchronizeOnceAsync(stoppingToken);
+            await Task.Delay(_interval, stoppingToken);
+        }
+    }
+
+    /// <summary>One synchronization attempt; never throws for Node or disk problems, only logs them.</summary>
+    internal async Task SynchronizeOnceAsync(CancellationToken stoppingToken)
+    {
+        IReadOnlyDictionary<string, bool>? states;
+        try
+        {
+            states = await _featureManager.SynchronizeStatesAsync(stoppingToken);
+        }
+        catch (NodeUnreachableException ex)
+        {
+            _logger.LogWarning(
+                "Feature states were not synchronized into the state file {StateFilePath}: {Reason}. The file keeps the previous states; next attempt in {Interval}.",
+                _stateFilePath, ex.Message, _interval);
+            _lastWriteSucceeded = false;
+            return;
+        }
+
+        if (states is null)
+        {
+            if (!_olderNodeReported)
+            {
+                _logger.LogWarning(
+                    "The Node does not support state synchronization (an older version), so the state file {StateFilePath} is not written. " +
+                    "Update the Node to use the state file; this is checked again every {Interval} and the file is written once the Node supports it, " +
+                    "without restarting the application. Feature checks are not affected.",
+                    _stateFilePath, _interval);
+                _olderNodeReported = true;
+            }
+
+            _lastWriteSucceeded = false;
+            return;
+        }
+
+        _olderNodeReported = false;
+
+        var synchronizedAt = DateTimeOffset.UtcNow;
+        try
+        {
+            FeatureStateFile.Write(_stateFilePath, new FeatureStateFile.Content
+            {
+                FormatVersion = FeatureStateFile.CurrentFormatVersion,
+                ApplicationName = _applicationName,
+                EnvironmentName = _environmentName,
+                SynchronizedAt = synchronizedAt,
+                States = new Dictionary<string, bool>(states.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal),
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            _logger.LogWarning(
+                "Feature states could not be written to the state file {StateFilePath}: {Reason}. Check the path and its permissions; next attempt in {Interval}.",
+                _stateFilePath, ex.Message, _interval);
+            _lastWriteSucceeded = false;
+            return;
+        }
+
+        if (_lastWriteSucceeded)
+        {
+            _logger.LogDebug("Synchronized {Count} feature state(s) into the state file {StateFilePath}", states.Count, _stateFilePath);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Saved the states of {Count} feature(s) from the Node to the state file {StateFilePath}. It is refreshed every {Interval} and used at startup when the Node is unavailable.",
+                states.Count, _stateFilePath, _interval);
+            _lastWriteSucceeded = true;
+        }
+    }
+}
