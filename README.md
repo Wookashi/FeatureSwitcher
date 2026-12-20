@@ -162,6 +162,9 @@ By submitting a pull request, you agree to the
 
 If you do not agree with the CLA, please open an issue instead of a PR.
 
+Architectural decisions are recorded in [docs/adr](./docs/adr/README.md). A change that makes one adds an ADR in
+the same pull request.
+
 ## Authors
 * **Lukas Hryciuk** - [Wookashi](https://github.com/Wookashi)
 
