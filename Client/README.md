@@ -139,7 +139,7 @@ var features = new List<IFeatureStateModel>
 {
     new FeatureStateModel("NewCheckout", initialState: true),
 #pragma warning disable CS0618 // existing flag, rename when it is retired
-    FeatureStateModel.WithLegacyName("Nowy moduł płatności dla klientów biznesowych", initialState: false),
+    FeatureStateModel.WithLegacyName("New payment module for business customers", initialState: false),
 #pragma warning restore CS0618
 };
 ```

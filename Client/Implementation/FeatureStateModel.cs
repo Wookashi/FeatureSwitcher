@@ -153,7 +153,7 @@ public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
     /// <example>
     /// <code>
     /// #pragma warning disable CS0618 // existing flag, rename when it is retired
-    /// var feature = FeatureStateModel.WithLegacyName("Nowy moduł płatności dla klientów biznesowych", initialState: false);
+    /// var feature = FeatureStateModel.WithLegacyName("New payment module for business customers", initialState: false);
     /// #pragma warning restore CS0618
     /// </code>
     /// </example>
