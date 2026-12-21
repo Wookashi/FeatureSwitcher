@@ -134,4 +134,15 @@ public class FeatureSwitcherStartupServiceTests
         Assert.Contains("restart policy", hint);
         Assert.DoesNotContain("IIS", hint);
     }
+
+    // With useStateFile: false no pool setting helps, so advising "Load User Profile" there was misleading.
+    [Fact]
+    public void RestartHint_InIis_WithTheStateFileOff_OnlySaysToRecycleThePool()
+    {
+        var hint = FeatureSwitcherStartupService.RestartHint(appPoolId: "ShopPool", stateFileEnabled: false);
+
+        Assert.Contains("Restart-WebAppPool 'ShopPool'", hint);
+        Assert.DoesNotContain("Load User Profile", hint);
+        Assert.DoesNotContain("setProfileEnvironment", hint);
+    }
 }
