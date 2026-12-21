@@ -365,11 +365,14 @@ public class FeatureManager : IFeatureManager
         {
             response = await httpClient.PostAsync($"{_nodeAddress}applications", content, cts.Token);
         }
-        catch (HttpRequestException ex) when (ex.InnerException is SocketException socketEx)
+        catch (HttpRequestException ex)
         {
+            // HttpClient throws HttpRequestException only when no HTTP answer came back: connection refused,
+            // a connection accepted and then dropped (the socket error wrapped in an IOException), DNS or TLS
+            // failures. None of them is an answer from the Node, so all of them count as an unreachable Node.
             _isNodeReachable = false;
             _logger.Log(transientFailureLevel, ex, "Node unreachable at {NodeAddress} during feature registration", _nodeAddress);
-            throw new NodeUnreachableException(ex.Message, socketEx.ErrorCode);
+            throw new NodeUnreachableException(ex.Message, SocketErrorCode(ex));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -543,6 +546,23 @@ public class FeatureManager : IFeatureManager
         return model;
     }
 
+    /// <summary>
+    /// The socket error code anywhere in the exception chain, or 0. A dropped connection wraps it in an
+    /// IOException, so it is not always the direct inner exception.
+    /// </summary>
+    private static int SocketErrorCode(Exception ex)
+    {
+        for (var inner = ex.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is SocketException socketEx)
+            {
+                return socketEx.ErrorCode;
+            }
+        }
+
+        return 0;
+    }
+
     private void MarkNodeContact()
     {
         _isNodeReachable = true;
@@ -590,10 +610,11 @@ public class FeatureManager : IFeatureManager
             MarkNodeContact();
             return state;
         }
-        catch (HttpRequestException ex) when (ex.InnerException is SocketException socketEx)
+        catch (HttpRequestException ex)
         {
-            _logger.LogWarning(ex, "Socket exception while querying state of feature '{FeatureName}'", featureName);
-            throw new NodeUnreachableException(ex.Message, socketEx.ErrorCode);
+            // No HTTP answer came back (refused, dropped, DNS, TLS); see RegisterFeaturesOnNodeAsync.
+            _logger.LogWarning(ex, "No answer from the node while querying state of feature '{FeatureName}'", featureName);
+            throw new NodeUnreachableException(ex.Message, SocketErrorCode(ex));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

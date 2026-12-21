@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Wookashi.FeatureSwitcher.Client.Abstraction.Exceptions;
 using Wookashi.FeatureSwitcher.Client.Abstraction.Models;
 
 namespace Wookashi.FeatureSwitcher.Client.Implementation.Tests;
@@ -175,6 +176,61 @@ public class NodeResilienceTests
         await service.StartAsync(CancellationToken.None);
         await WaitUntil(() => manager.IsRegistered);
         await service.StopAsync(CancellationToken.None);
+    }
+
+    // A connection the Node (or a proxy, or a port forwarder in front of a stopped Node) accepts and then drops
+    // surfaces as HttpRequestException -> IOException -> SocketException (10053/10054), not as a direct
+    // SocketException. Found on IIS with Docker in WSL 2: the application refused to start despite a good state file.
+    private static HttpResponseMessage ConnectionReset() =>
+        throw new HttpRequestException(
+            "An error occurred while sending the request.",
+            new IOException("Unable to read data from the transport connection.", new SocketException(10053)));
+
+    [Fact]
+    public async Task StartWithoutNode_ConnectionResetAtStartup_StartsOnTheFile()
+    {
+        var node = new FakeNode { Respond = _ => ConnectionReset() };
+        var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
+        manager.UseStatesFromFile(new Dictionary<string, bool>(), DateTimeOffset.UtcNow);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true, retryDelays: [TimeSpan.FromHours(1)]);
+
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.False(manager.IsNodeReachable);
+    }
+
+    [Fact]
+    public async Task ConnectionResetAtStartup_WithoutFile_ReportsTheNodeAsUnreachable()
+    {
+        var node = new FakeNode { Respond = _ => ConnectionReset() };
+        var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true);
+
+        var ex = await Assert.ThrowsAsync<NodeUnreachableException>(() => service.StartAsync(CancellationToken.None));
+        Assert.Equal(new SocketException(10053).ErrorCode, ex.Code); // the native code differs per OS (53 on macOS)
+    }
+
+    [Fact]
+    public async Task BackgroundRegistration_KeepsRetrying_AfterAConnectionReset()
+    {
+        var node = new FakeNode();
+        var attempts = 0;
+        node.Respond = _ => Interlocked.Increment(ref attempts) switch
+        {
+            1 => Unreachable(),
+            2 => ConnectionReset(),
+            _ => new HttpResponseMessage(HttpStatusCode.Created),
+        };
+        var manager = CreateManager(node, [new FeatureStateModel("Flag")]);
+        manager.UseStatesFromFile(new Dictionary<string, bool>(), DateTimeOffset.UtcNow);
+        var service = new FeatureSwitcherStartupService(manager, stateFileEnabled: true, retryDelays: [TimeSpan.FromMilliseconds(10)]);
+
+        await service.StartAsync(CancellationToken.None);
+        await WaitUntil(() => manager.IsRegistered);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(3, node.Count("/applications"));
     }
 
     [Fact]
