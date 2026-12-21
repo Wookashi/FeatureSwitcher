@@ -10,3 +10,9 @@ body {
 #root {
   min-height: 100vh;
 }
+
+/* Long feature names in tables: keep the code background as one box when the
+   name wraps onto several lines, instead of one box per line fragment. */
+.feature-name-wrap code {
+  display: inline-block;
+}

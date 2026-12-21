@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -50,6 +50,26 @@ function formatDateTime(value: string): string {
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleString();
 }
+
+// Long feature names (e.g. NewParallelCommissionCalculationWithOldCommissionTable)
+// must not wrap mid-word. <wbr> at camelCase and separator boundaries lets the
+// browser break only between words; copying the text is unaffected.
+function FeatureName({ name }: { name: string }) {
+  const parts = name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[._-])/);
+  return (
+    <Text code className="feature-name-wrap">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </Text>
+  );
+}
+
+// Dates stay on one line, so "6:34:28 AM" never splits into two rows.
+const dateColumnStyle = { whiteSpace: 'nowrap' as const };
 
 export function PendingDeletionModal({ open, onClose, pending }: PendingDeletionModalProps) {
   const { features, applications, totalCount, isLoading, error, refresh, deleteBatch } = pending;
@@ -141,7 +161,7 @@ export function PendingDeletionModal({ open, onClose, pending }: PendingDeletion
       }
       open={open}
       onCancel={onClose}
-      width={900}
+      width="min(1200px, 95vw)"
       footer={
         <Flex justify="space-between" align="center">
           <Space>
@@ -224,8 +244,10 @@ export function PendingDeletionModal({ open, onClose, pending }: PendingDeletion
                       }}
                       columns={[
                         { title: 'Application', dataIndex: 'applicationName', key: 'app' },
-                        { title: 'Last Used', key: 'lastUsed', render: (_, r) => formatDateTime(r.lastUsedAt) },
-                        { title: 'Pending Since', key: 'since', render: (_, r) => formatDateTime(r.pendingDeletionSince) },
+                        { title: 'Last Used', key: 'lastUsed', onCell: () => ({ style: dateColumnStyle }),
+                          render: (_, r) => formatDateTime(r.lastUsedAt) },
+                        { title: 'Pending Since', key: 'since', onCell: () => ({ style: dateColumnStyle }),
+                          render: (_, r) => formatDateTime(r.pendingDeletionSince) },
                       ]}
                     />
                   </div>
@@ -248,9 +270,11 @@ export function PendingDeletionModal({ open, onClose, pending }: PendingDeletion
                       columns={[
                         { title: 'Application', dataIndex: 'applicationName', key: 'app' },
                         { title: 'Feature', dataIndex: 'featureName', key: 'feature',
-                          render: (text) => <Text code>{text}</Text> },
-                        { title: 'Last Used', key: 'lastUsed', render: (_, r) => formatDateTime(r.lastUsedAt) },
-                        { title: 'Pending Since', key: 'since', render: (_, r) => formatDateTime(r.pendingDeletionSince) },
+                          render: (text: string) => <FeatureName name={text} /> },
+                        { title: 'Last Used', key: 'lastUsed', onCell: () => ({ style: dateColumnStyle }),
+                          render: (_, r) => formatDateTime(r.lastUsedAt) },
+                        { title: 'Pending Since', key: 'since', onCell: () => ({ style: dateColumnStyle }),
+                          render: (_, r) => formatDateTime(r.pendingDeletionSince) },
                       ]}
                     />
                   </div>
