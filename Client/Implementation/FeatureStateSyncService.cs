@@ -33,14 +33,27 @@ internal sealed class FeatureStateSyncService : IHostedService
     // the fix is logged once; repeated failures go to Debug until a write succeeds again.
     private bool _writeFailureReported;
 
+    // Another process can hold the file for a moment (an antivirus scanner, a backup or indexing tool; on Windows
+    // also the helper file File.Replace creates). Such a write is retried a few times right away instead of
+    // waiting a whole interval. Found on IIS: about 1 in 12 writes failed during frequent pool recycles.
+    internal static readonly IReadOnlyList<TimeSpan> DefaultWriteRetryDelays =
+        [TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(1)];
+
+    private readonly IReadOnlyList<TimeSpan> _writeRetryDelays;
+    private readonly Action<string, FeatureStateFile.Content> _write;
+
     public FeatureStateSyncService(
         FeatureManager featureManager,
         string applicationName,
         string environmentName,
         string stateFilePath,
         TimeSpan interval,
-        ILogger<FeatureStateSyncService>? logger = null)
+        ILogger<FeatureStateSyncService>? logger = null,
+        IReadOnlyList<TimeSpan>? writeRetryDelays = null,
+        Action<string, FeatureStateFile.Content>? write = null)
     {
+        _writeRetryDelays = writeRetryDelays ?? DefaultWriteRetryDelays;
+        _write = write ?? FeatureStateFile.Write;
         _featureManager = featureManager;
         _applicationName = applicationName;
         _environmentName = environmentName;
@@ -118,17 +131,18 @@ internal sealed class FeatureStateSyncService : IHostedService
 
         _olderNodeReported = false;
 
-        var synchronizedAt = DateTimeOffset.UtcNow;
+        var content = new FeatureStateFile.Content
+        {
+            FormatVersion = FeatureStateFile.CurrentFormatVersion,
+            ApplicationName = _applicationName,
+            EnvironmentName = _environmentName,
+            SynchronizedAt = DateTimeOffset.UtcNow,
+            States = new Dictionary<string, bool>(states.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal),
+        };
+
         try
         {
-            FeatureStateFile.Write(_stateFilePath, new FeatureStateFile.Content
-            {
-                FormatVersion = FeatureStateFile.CurrentFormatVersion,
-                ApplicationName = _applicationName,
-                EnvironmentName = _environmentName,
-                SynchronizedAt = synchronizedAt,
-                States = new Dictionary<string, bool>(states.ToDictionary(p => p.Key, p => p.Value), StringComparer.Ordinal),
-            });
+            await WriteWithRetriesAsync(content, stoppingToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
@@ -143,7 +157,8 @@ internal sealed class FeatureStateSyncService : IHostedService
                 _logger.LogWarning(
                     "Feature states could not be written to the state file {StateFilePath}: {Reason}. Without the file the application " +
                     "cannot start while the Node is unavailable; feature checks are not affected. {Fix} Writing is retried every {Interval}.",
-                    _stateFilePath, ex.Message, FeatureStateFile.WriteFixHint(), _interval);
+                    _stateFilePath, ex.Message, ex is UnauthorizedAccessException ? FeatureStateFile.WriteFixHint() : FeatureStateFile.LockedFileHint(),
+                    _interval);
                 _writeFailureReported = true;
             }
 
@@ -162,6 +177,29 @@ internal sealed class FeatureStateSyncService : IHostedService
                 "Saved the states of {Count} feature(s) from the Node to the state file {StateFilePath}. It is refreshed every {Interval} and used at startup when the Node is unavailable.",
                 states.Count, _stateFilePath, _interval);
             _lastWriteSucceeded = true;
+        }
+    }
+
+    /// <summary>
+    /// Writes the file, retrying an IOException (usually the file held by another process for a moment) after
+    /// each of the retry delays. A missing permission (UnauthorizedAccessException) is not retried: it stays.
+    /// </summary>
+    private async Task WriteWithRetriesAsync(FeatureStateFile.Content content, CancellationToken stoppingToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                _write(_stateFilePath, content);
+                return;
+            }
+            catch (IOException ex) when (attempt < _writeRetryDelays.Count && !stoppingToken.IsCancellationRequested)
+            {
+                _logger.LogDebug(
+                    "Writing the state file {StateFilePath} failed ({Reason}); retrying in {Delay}",
+                    _stateFilePath, ex.Message, _writeRetryDelays[attempt]);
+                await Task.Delay(_writeRetryDelays[attempt], stoppingToken);
+            }
         }
     }
 }

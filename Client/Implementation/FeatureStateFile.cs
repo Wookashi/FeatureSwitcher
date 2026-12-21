@@ -65,16 +65,24 @@ internal static class FeatureStateFile
     private static string SafeFileName(string name) =>
         new(name.Select(c => c < 128 && (char.IsLetterOrDigit(c) || c is '_' or '-' or '.') ? c : '_').ToArray());
 
+    // In IIS a loaded user profile is not enough on its own: with setProfileEnvironment=false (the default on
+    // some servers) the profile's environment is not set and LocalApplicationData points to the system profile,
+    // which the pool identity cannot write. Found on IIS 10 / Windows 11; both settings are needed.
+    private static string IisProfileFix(string appPoolId) =>
+        "enable \"Load User Profile\" and set \"setProfileEnvironment\" to true for the pool " +
+        $"(PowerShell: Set-ItemProperty 'IIS:\\AppPools\\{appPoolId}' -Name processModel.loadUserProfile -Value $true; " +
+        "the same with processModel.setProfileEnvironment), then recycle the pool";
+
     /// <summary>
-    /// How to make the state file writable, for log messages. IIS sets APP_POOL_ID in its worker processes;
-    /// there the usual cause is an application pool without a loaded user profile.
+    /// How to make the state file writable when access is denied, for log messages. IIS sets APP_POOL_ID in its
+    /// worker processes; there the usual cause is an application pool without its user profile.
     /// </summary>
     internal static string WriteFixHint(string? appPoolId = null)
     {
         appPoolId ??= Environment.GetEnvironmentVariable("APP_POOL_ID");
         return string.IsNullOrEmpty(appPoolId)
             ? "Make sure the account running the application can write this folder, or set stateFilePath to a folder it can write (in a container: a volume)."
-            : $"The application runs in IIS (application pool '{appPoolId}'): enable \"Load User Profile\" in the pool's advanced settings, " +
+            : $"The application runs in IIS (application pool '{appPoolId}'): {IisProfileFix(appPoolId)}, " +
               "or set stateFilePath to a folder the pool identity can write, outside the site folder.";
     }
 
@@ -84,9 +92,17 @@ internal static class FeatureStateFile
         appPoolId ??= Environment.GetEnvironmentVariable("APP_POOL_ID");
         return string.IsNullOrEmpty(appPoolId)
             ? "Set stateFilePath to a file the account can write (in a container: on a volume)."
-            : $"The application runs in IIS (application pool '{appPoolId}'): enable \"Load User Profile\" in the pool's advanced settings, " +
+            : $"The application runs in IIS (application pool '{appPoolId}'): {IisProfileFix(appPoolId)}, " +
               "or set stateFilePath to a file in a folder the pool identity can write, outside the site folder.";
     }
+
+    /// <summary>
+    /// What to check when writing failed with an I/O error even after the quick retries, for log messages. Not
+    /// a permission problem, so the same on every platform and host.
+    /// </summary>
+    internal static string LockedFileHint() =>
+        "Another process may be holding the file (an antivirus scanner, a backup or indexing tool), or the disk may be full or read-only. " +
+        "If it keeps happening, exclude the file's folder from such tools or set stateFilePath to another folder the account can write.";
 
     internal static ReadResult Read(string path, string applicationName, string environmentName, TimeSpan? maxAge, DateTimeOffset now)
     {

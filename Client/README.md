@@ -340,13 +340,19 @@ Node is unreachable (or answers with a server error, e.g. its database is busy):
 | `useStateFile: false` | the host fails to start |
 
 The application never starts on the `initialState` values of all its features: running with feature states
-nobody set is worse than not starting. A restart policy (e.g. Docker `--restart`, Kubernetes, IIS) starts it
-again; once the Node answers, it starts normally.
+nobody set is worse than not starting. A restart policy (e.g. Docker `--restart`, Kubernetes, systemd, the
+recovery options of a Windows service) starts it again; once the Node answers, it starts normally.
+
+**IIS does not start it again by itself.** With in-process hosting (the default), a worker process whose
+application failed to start keeps answering **HTTP 500.30**, even after the Node is back, until the
+application pool is recycled or the site restarted. Give applications in IIS a working state file (see
+[IIS](#state-file) below), so they start without the Node; if one still fails to start, recycle its pool once
+the Node answers.
 
 **Upgrading from 1.x:** `allowStartWithoutNode` is removed, so code that sets it no longer compiles. Remove
 it. Applications that used `allowStartWithoutNode: true` now start without the Node only from a state file:
-make sure it survives restarts (a volume in a container, Load User Profile on IIS), otherwise they do not
-start while the Node is unavailable.
+make sure it survives restarts (a volume in a container; on IIS "Load User Profile" and
+`setProfileEnvironment`), otherwise they do not start while the Node is unavailable.
 
 `EnvironmentMismatchException` and other errors returned by a reachable Node always abort startup, with or
 without a file, because they indicate misconfiguration. Applications that create `FeatureManager` manually
@@ -374,12 +380,23 @@ The client keeps a copy of the feature states set in the Manager on disk. It is 
   write the file can change feature states for the time of a Node outage.
 - **Containers:** put the file on a volume (e.g. `stateFilePath: "/data/feature-states.json"` with a volume
   on `/data`), otherwise it is lost with the container and the application cannot start without the Node.
-- **IIS:** enable **Load User Profile** in the application pool's advanced settings. The file is then kept
-  in the pool identity's own profile (`C:\Users\<pool>\AppData\Local`) and survives recycles and
-  reboots, which matters because every recycle is a startup. Without a loaded profile the pool cannot
-  write the default location; the client logs this once with the fix. Alternatively set `stateFilePath` to
-  a folder the pool identity can write, outside the site folder (deployments may replace the site folder).
-- **When the file cannot be written** the application works as without it; the first failure is logged as
+- **IIS:** the default location works only when the application pool has its user profile with the profile's
+  environment: enable **Load User Profile** *and* set **`setProfileEnvironment`** to `true` (on some
+  servers it is `false` by default; then the path points to `C:\Windows\System32\config\systemprofile`,
+  which the pool cannot write). In PowerShell as an administrator:
+
+  ```powershell
+  Set-ItemProperty 'IIS:\AppPools\MyPool' -Name processModel.loadUserProfile -Value $true
+  Set-ItemProperty 'IIS:\AppPools\MyPool' -Name processModel.setProfileEnvironment -Value $true
+  Restart-WebAppPool MyPool
+  ```
+
+  The file is then kept in the pool identity's own profile (`C:\Users\<pool>\AppData\Local`) and survives
+  recycles and reboots, which matters because every recycle is a startup. If the pool cannot write the file,
+  the client logs this once with the fix and the pool's name. Alternatively set `stateFilePath` to a folder
+  the pool identity can write, outside the site folder (deployments may replace the site folder).
+- **When the file cannot be written** (after a few quick retries, because another process such as an
+  antivirus scanner can hold it for a moment) the application works as without it; the first failure is logged as
   a warning with the fix, later ones at Debug, and the first success after a failure at Information.
 - **Requires a Node with state synchronization.** With an older Node the client logs a warning once and
   writes no file; everything else works as before. It checks again every `stateSyncInterval`, so after

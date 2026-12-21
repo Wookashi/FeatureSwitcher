@@ -64,12 +64,13 @@ Constraints:
   names are replaced in the application and environment names.
 - Not the application folder (often read-only, and replaced by deployments) and not the temporary folder
   (writable by every account on the machine, so another account could plant states).
-- **IIS:** with "Load User Profile" enabled for the application pool, this is the pool identity's own
-  profile (`C:\Users\<pool>\AppData\Local`), the same place ASP.NET Core keeps its Data Protection keys for
-  IIS; the file survives recycles and reboots. Without a loaded profile the path points to a folder the
-  pool cannot write. The client recognizes IIS (`APP_POOL_ID`) and logs once how to fix it: enable "Load
-  User Profile" for the pool, or set `stateFilePath` to a folder the pool identity can write, outside the
-  site folder.
+- **IIS:** with "Load User Profile" enabled *and* `setProfileEnvironment` set to `true` for the application
+  pool, this is the pool identity's own profile (`C:\Users\<pool>\AppData\Local`), the same place ASP.NET
+  Core keeps its Data Protection keys for IIS; the file survives recycles and reboots. Without them the path
+  points to the system profile, which the pool cannot write; a test on IIS 10 (2026-12-21) showed that "Load
+  User Profile" alone is not enough where `setProfileEnvironment` defaults to `false`. The client recognizes
+  IIS (`APP_POOL_ID`) and logs once how to fix it: both settings for the pool, or `stateFilePath` in a
+  folder the pool identity can write, outside the site folder.
 - When the file cannot be written, the application works as without it. The first failure is logged as a
   warning with the path and the fix; repeated failures are logged at Debug; the first success after a
   failure at Information.
@@ -149,7 +150,10 @@ Constraints:
   storage.
 - In containers the file must be on a volume, otherwise it is lost with the container; the client README
   has to say so.
-- On IIS the file needs "Load User Profile" on the application pool or an explicit `stateFilePath`.
+- On IIS the file needs "Load User Profile" and `setProfileEnvironment` on the application pool, or an
+  explicit `stateFilePath`. IIS in-process hosting does not start an application again after a failed start
+  (HTTP 500.30 until the pool is recycled), so there a missing file means a manual recycle once the Node is
+  back.
 - Anyone who can write the file can change feature states for the time of a Node outage; the default
   location is writable only by the application's own account.
 - Each application instance sends one extra request to the Node per `stateSyncInterval` (by default one

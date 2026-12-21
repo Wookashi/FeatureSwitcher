@@ -79,6 +79,28 @@ public sealed class StateFileTests : IDisposable
         Assert.Contains("Load User Profile", hint);
     }
 
+    // On IIS 10 a pool with "Load User Profile" but setProfileEnvironment=false still resolved
+    // LocalApplicationData to the system profile, so advising only "Load User Profile" sent people in circles.
+    [Fact]
+    public void IisHints_NameSetProfileEnvironment_AndThePoolInTheCommand()
+    {
+        foreach (var hint in new[] { FeatureStateFile.WriteFixHint(appPoolId: "ShopPool"), FeatureStateFile.NoDefaultLocationHint(appPoolId: "ShopPool") })
+        {
+            Assert.Contains("setProfileEnvironment", hint);
+            Assert.Contains(@"IIS:\AppPools\ShopPool", hint);
+        }
+    }
+
+    [Fact]
+    public void Hints_OutsideIis_DoNotMentionIis()
+    {
+        foreach (var hint in new[] { FeatureStateFile.WriteFixHint(appPoolId: ""), FeatureStateFile.NoDefaultLocationHint(appPoolId: ""), FeatureStateFile.LockedFileHint() })
+        {
+            Assert.DoesNotContain("IIS", hint);
+            Assert.DoesNotContain("Load User Profile", hint);
+        }
+    }
+
     [Theory]
     [InlineData(59)]
     [InlineData(24 * 3600 + 1)]
@@ -335,6 +357,69 @@ public sealed class StateFileTests : IDisposable
         await sync.SynchronizeOnceAsync(CancellationToken.None);
     }
 
+    // On Windows another process (there an audio tool, usually an antivirus scanner) briefly opened the helper
+    // file File.Replace creates, and the write failed; the next attempt came only after a whole interval.
+    [Fact]
+    public async Task Synchronization_FileBrieflyLocked_IsRetriedRightAway()
+    {
+        var node = new FakeNode { Respond = _ => Json(new Dictionary<string, bool> { ["Payments"] = true }) };
+        var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
+        var logger = new CapturingLogger<FeatureStateSyncService>();
+        var attempts = 0;
+        var sync = new FeatureStateSyncService(
+            manager, AppName, EnvironmentName, StatePath, TimeSpan.FromHours(1), logger,
+            writeRetryDelays: [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero],
+            write: (path, content) =>
+            {
+                if (++attempts <= 2) throw new IOException("Unable to remove the file to be replaced.");
+                FeatureStateFile.Write(path, content);
+            });
+
+        await sync.SynchronizeOnceAsync(CancellationToken.None);
+
+        Assert.Equal(3, attempts);
+        Assert.True(File.Exists(StatePath));
+        Assert.DoesNotContain(logger.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Synchronization_FileStaysLocked_WarnsWithTheLockedFileHint_NotThePermissionOne()
+    {
+        var node = new FakeNode { Respond = _ => Json(new Dictionary<string, bool> { ["Payments"] = true }) };
+        var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
+        var logger = new CapturingLogger<FeatureStateSyncService>();
+        var attempts = 0;
+        var sync = new FeatureStateSyncService(
+            manager, AppName, EnvironmentName, StatePath, TimeSpan.FromHours(1), logger,
+            writeRetryDelays: [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero],
+            write: (_, _) => { attempts++; throw new IOException("Unable to remove the file to be replaced."); });
+
+        await sync.SynchronizeOnceAsync(CancellationToken.None);
+
+        Assert.Equal(4, attempts);
+        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("Another process may be holding the file", warning.Message);
+    }
+
+    [Fact]
+    public async Task Synchronization_AccessDenied_IsNotRetried()
+    {
+        var node = new FakeNode { Respond = _ => Json(new Dictionary<string, bool> { ["Payments"] = true }) };
+        var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
+        var logger = new CapturingLogger<FeatureStateSyncService>();
+        var attempts = 0;
+        var sync = new FeatureStateSyncService(
+            manager, AppName, EnvironmentName, StatePath, TimeSpan.FromHours(1), logger,
+            writeRetryDelays: [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero],
+            write: (_, _) => { attempts++; throw new UnauthorizedAccessException("Access to the path is denied."); });
+
+        await sync.SynchronizeOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, attempts);
+        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.DoesNotContain("Another process may be holding the file", warning.Message);
+    }
+
     [Fact]
     public async Task BackgroundLoop_SynchronizesRightAfterStart_AndStopsCleanly()
     {
@@ -384,7 +469,7 @@ public sealed class StateFileTests : IDisposable
         var node = new FakeNode { Respond = _ => Json(new Dictionary<string, bool> { ["Payments"] = true }) };
         var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
         var logger = new CapturingLogger<FeatureStateSyncService>();
-        var sync = new FeatureStateSyncService(manager, AppName, EnvironmentName, StatePath, TimeSpan.FromHours(1), logger);
+        var sync = new FeatureStateSyncService(manager, AppName, EnvironmentName, StatePath, TimeSpan.FromHours(1), logger, writeRetryDelays: []); // retries are covered separately
 
         await sync.SynchronizeOnceAsync(CancellationToken.None);
         await sync.SynchronizeOnceAsync(CancellationToken.None);
