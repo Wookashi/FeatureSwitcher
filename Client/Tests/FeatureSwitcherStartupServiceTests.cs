@@ -113,4 +113,25 @@ public class FeatureSwitcherStartupServiceTests
         await Assert.ThrowsAsync<NodeUnreachableException>(
             () => service.StartAsync(CancellationToken.None));
     }
+
+    // IIS (in-process) keeps answering HTTP 500.30 after a failed start, even once the Node is back, so
+    // "a restart policy does it automatically" was wrong there; found in the IIS test.
+    [Fact]
+    public void RestartHint_InIis_SaysToRecycleThePool()
+    {
+        var hint = FeatureSwitcherStartupService.RestartHint(appPoolId: "ShopPool");
+
+        Assert.Contains("IIS does not start the application again by itself", hint);
+        Assert.Contains("Restart-WebAppPool 'ShopPool'", hint);
+        Assert.DoesNotContain("restart policy does it automatically", hint);
+    }
+
+    [Fact]
+    public void RestartHint_OutsideIis_NamesARestartPolicy()
+    {
+        var hint = FeatureSwitcherStartupService.RestartHint(appPoolId: "");
+
+        Assert.Contains("restart policy", hint);
+        Assert.DoesNotContain("IIS", hint);
+    }
 }

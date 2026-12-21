@@ -58,12 +58,12 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
             {
                 _logger.LogError(
                     "Feature registration failed at startup and the application does not start: {Reason}. " +
-                    "Without the Node it starts only on the states from the state file, and {StateFile}. " +
-                    "Start it again once the Node answers (a restart policy does it automatically).",
+                    "Without the Node it starts only on the states from the state file, and {StateFile}. {Restart}",
                     ex.Message,
                     _stateFileEnabled
                         ? "there is no usable one (see the state file entry above)"
-                        : "the state file is turned off (useStateFile: false)");
+                        : "the state file is turned off (useStateFile: false)",
+                    RestartHint());
                 throw;
             }
 
@@ -130,6 +130,21 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
     }
 
     // Unreachable Node or a server-side error; a 4xx answer (wrong environment, invalid request) is final.
+    /// <summary>
+    /// How the application gets started again after a failed start, for the log. IIS sets APP_POOL_ID in its
+    /// worker processes; there, with in-process hosting, a worker process whose application failed to start
+    /// keeps answering HTTP 500.30 until the pool is recycled, even after the Node is back.
+    /// </summary>
+    internal static string RestartHint(string? appPoolId = null)
+    {
+        appPoolId ??= Environment.GetEnvironmentVariable("APP_POOL_ID");
+        return string.IsNullOrEmpty(appPoolId)
+            ? "Start it again once the Node answers (a restart policy does it automatically)."
+            : $"IIS does not start the application again by itself: once the Node answers, recycle application pool '{appPoolId}' " +
+              $"(PowerShell: Restart-WebAppPool '{appPoolId}'). To start without the Node next time, the pool needs a working state file " +
+              "(\"Load User Profile\" and \"setProfileEnvironment\", see the state file entry above).";
+    }
+
     private static bool IsTransient(Exception ex) =>
         ex is NodeUnreachableException || ex is RegistrationException { Code: >= 500 };
 }

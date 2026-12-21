@@ -437,7 +437,9 @@ never blocks your application for longer than that.
 If a request to the Node fails or times out, the client opens a circuit breaker for
 `circuitBreakDuration` (default 30 seconds): during that window, `IsFeatureEnabledAsync` returns the
 cached state immediately without contacting the Node again. This keeps a prolonged Node/Manager
-outage from costing every single feature check the full `requestTimeout`. Once the window elapses,
+outage from costing every single feature check the full `requestTimeout`. A failed registration opens
+it too, so after a start without the Node the first checks return the states from the state file at once.
+Once the window elapses,
 the next check tries the Node again and closes the breaker on success. Any other successful request
 to the Node closes it earlier: a background registration retry or a state file synchronization that
 succeeds means feature checks read the Node again right away.

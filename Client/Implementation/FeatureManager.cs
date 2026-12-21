@@ -371,12 +371,16 @@ public class FeatureManager : IFeatureManager
             // a connection accepted and then dropped (the socket error wrapped in an IOException), DNS or TLS
             // failures. None of them is an answer from the Node, so all of them count as an unreachable Node.
             _isNodeReachable = false;
+            // Like a failed feature check: the next checks serve cached states (e.g. from the state file) without
+            // waiting for the Node again; any answer from the Node closes the circuit (MarkNodeContact).
+            OpenCircuit();
             _logger.Log(transientFailureLevel, ex, "Node unreachable at {NodeAddress} during feature registration", _nodeAddress);
             throw new NodeUnreachableException(ex.Message, SocketErrorCode(ex));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             _isNodeReachable = false;
+            OpenCircuit();
             _logger.Log(
                 transientFailureLevel,
                 "Node unreachable at {NodeAddress} during feature registration (no response within {Timeout})",
