@@ -19,7 +19,10 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          # 11.0 for the Manager and the Node; 10.0 because the client tests also run on .NET 10 (LTS).
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       # Test projects are listed explicitly: the solution also contains Manager.Web.esproj,
       # which needs the JavaScript SDK/npm toolchain and is not part of the .NET test run.

@@ -17,7 +17,7 @@ instances, forwards feature-state changes to the right Node, manages users
 - Audit logging and pending-deletion review for soft-deleted flags
 
 ## Tech
-- Runtime: **.NET 10.0** (base `mcr.microsoft.com/dotnet/aspnet:10.0`)
+- Runtime: **.NET 11.0** (base `mcr.microsoft.com/dotnet/aspnet:11.0`)
 - Storage: Entity Framework Core + **SQLite**
 - Listens on **port 5033** (HTTP)
 

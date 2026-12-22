@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <AssemblyName>Wookashi.FeatureSwitcher.Manager.Api</AssemblyName>
@@ -10,16 +10,16 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="BCrypt.Net-Next" Version="4.2.1" />
-        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
         <!-- Override the vulnerable Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg) pulled in by
              JwtBearer -> Microsoft.IdentityModel.Tokens. Remove once IdentityModel depends on a fixed version. -->
-        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
           <PrivateAssets>all</PrivateAssets>
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+        <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
     </ItemGroup>
     <ItemGroup>
       <InternalsVisibleTo Include="Wookashi.FeatureSwitcher.Manager.Database.Tests" />

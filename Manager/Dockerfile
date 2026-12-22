@@ -7,7 +7,7 @@ COPY Manager/Web .
 RUN npm run build
 
 # --- API BUILD & PUBLISH ---
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY Manager/Api/*.csproj Manager/Api/
 COPY Manager/Abstraction/*.csproj Manager/Abstraction/
@@ -24,7 +24,7 @@ ARG APP_VERSION=0.0.0-dev
 RUN dotnet publish Manager/Api/Manager.Api.csproj -c Release -o /app/publish /p:UseAppHost=false /p:InformationalVersion=${APP_VERSION}
 
 # --- RUNTIME ---
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 ENV TZ=Europe/Warsaw ASPNETCORE_URLS=http://+:5033 ASPNETCORE_ENVIRONMENT=Production DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 RUN apt-get update && apt-get install -y tzdata wget tini && rm -rf /var/lib/apt/lists/*

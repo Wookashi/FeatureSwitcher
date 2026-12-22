@@ -12,7 +12,7 @@ Client apps register their features with the Node and query it for current
 state; the Node auto-registers itself with the central Manager on startup.
 
 ## Tech
-- Runtime: **.NET 10.0** (base `mcr.microsoft.com/dotnet/aspnet:10.0`)
+- Runtime: **.NET 11.0** (base `mcr.microsoft.com/dotnet/aspnet:11.0`)
 - Storage: Entity Framework Core + **SQLite** (`/data/fs_node.db`)
 - Listens on **port 5216** (HTTP)
 - Health checks: `GET /health/live` (liveness, used by the image's built-in `HEALTHCHECK`) and

@@ -182,7 +182,7 @@ Run the pieces from source when you're developing.
 
 ### Prerequisites
 
-- [.NET SDK 10.0](https://dotnet.microsoft.com/download)
+- [.NET SDK 11.0](https://dotnet.microsoft.com/download) (the client tests also run on .NET 10, so install its runtime too)
 - [Node.js 22+](https://nodejs.org/) (for the Manager web UI)
 
 > **Private NuGet feed note:** restore may try to reach a private feed
