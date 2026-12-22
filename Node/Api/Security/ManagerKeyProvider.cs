@@ -63,20 +63,20 @@ internal sealed class ManagerKeyProvider
         _timeProvider = timeProvider;
         _logger = logger;
         _keysUrl = BuildKeysUrl(managerSettings.Value.Url);
-        AllowLegacyManager = managerSettings.Value.AllowLegacyManager;
+        AllowUnsignedRequestsUntilManagerSigns = managerSettings.Value.AllowUnsignedRequestsUntilManagerSigns;
     }
 
     /// <summary>False when no Manager URL is configured: no key can be learned, so no signature can be verified.</summary>
     public bool CanFetchKeys => _keysUrl is not null;
 
-    /// <summary><c>ManagerSettings:AllowLegacyManager</c>: unsigned requests from a non-signing Manager are accepted.</summary>
-    public bool AllowLegacyManager { get; }
+    /// <summary><c>ManagerSettings:AllowUnsignedRequestsUntilManagerSigns</c>: unsigned requests from a non-signing Manager are accepted.</summary>
+    public bool AllowUnsignedRequestsUntilManagerSigns { get; }
 
     /// <summary>
     /// True when Manager requests without a valid signature are rejected: always, unless
-    /// <see cref="AllowLegacyManager"/> is on and the Manager has not been seen signing.
+    /// <see cref="AllowUnsignedRequestsUntilManagerSigns"/> is on and the Manager has not been seen signing.
     /// </summary>
-    public bool IsSignatureRequired => !AllowLegacyManager || Mode == ManagerSignatureMode.Signing;
+    public bool IsSignatureRequired => !AllowUnsignedRequestsUntilManagerSigns || Mode == ManagerSignatureMode.Signing;
 
     public ManagerSignatureMode Mode
     {
@@ -101,13 +101,13 @@ internal sealed class ManagerKeyProvider
     }
 
     /// <summary>
-    /// Whether a request that came without a token is accepted: only with <see cref="AllowLegacyManager"/>
+    /// Whether a request that came without a token is accepted: only with <see cref="AllowUnsignedRequestsUntilManagerSigns"/>
     /// on and while the Manager is not known to sign. With the flag on, the Manager is re-checked now and
     /// then (see <see cref="UnsignedRecheckInterval"/>); with it off, nothing is fetched.
     /// </summary>
     public async Task<bool> AcceptsUnsignedRequestAsync()
     {
-        if (!AllowLegacyManager)
+        if (!AllowUnsignedRequestsUntilManagerSigns)
         {
             return false;
         }
@@ -305,13 +305,13 @@ internal sealed class ManagerKeyProvider
     {
         if (previous.Mode != current.Mode)
         {
-            if (current.Mode == ManagerSignatureMode.Legacy && AllowLegacyManager)
+            if (current.Mode == ManagerSignatureMode.Legacy && AllowUnsignedRequestsUntilManagerSigns)
             {
-                _logger.LogWarning("The Manager does not sign its requests (older version); ManagerSettings:AllowLegacyManager is on, so requests without a signature are accepted until it is upgraded");
+                _logger.LogWarning("The Manager does not sign its requests (older version); ManagerSettings:AllowUnsignedRequestsUntilManagerSigns is on, so requests without a signature are accepted until it is upgraded");
             }
             else if (current.Mode == ManagerSignatureMode.Legacy)
             {
-                _logger.LogError("The Manager does not sign its requests (older version), so this node refuses them. Upgrade the Manager, or set ManagerSettings:AllowLegacyManager=true on this node for the time of the upgrade");
+                _logger.LogError("The Manager does not sign its requests (older version), so this node refuses them. Upgrade the Manager, or set ManagerSettings:AllowUnsignedRequestsUntilManagerSigns=true on this node for the time of the upgrade");
             }
             else
             {

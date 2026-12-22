@@ -28,7 +28,7 @@ public sealed class ManagerKeyProviderRestartTests : IDisposable
         }
 
         return new ManagerKeyProvider(
-            Options.Create(new ManagerSettings { Url = NodeAppFactory.ManagerUrl, AllowLegacyManager = true }),
+            Options.Create(new ManagerSettings { Url = NodeAppFactory.ManagerUrl, AllowUnsignedRequestsUntilManagerSigns = true }),
             new FakeManagerHttpClientFactory(new FakeManagerHandler(_manager)),
             provider.GetRequiredService<IServiceScopeFactory>(),
             TimeProvider.System,

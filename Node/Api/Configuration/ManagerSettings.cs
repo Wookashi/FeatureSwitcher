@@ -12,5 +12,5 @@ internal sealed class ManagerSettings
     /// only for the time it takes to upgrade such a Manager; as soon as the node sees the Manager signing,
     /// unsigned requests are refused again.
     /// </summary>
-    public bool AllowLegacyManager { get; set; }
+    public bool AllowUnsignedRequestsUntilManagerSigns { get; set; }
 }

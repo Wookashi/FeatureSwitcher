@@ -116,7 +116,7 @@ Only the Manager can change flags on a Node. Every request the Manager sends to 
 
 - The Manager creates its signing key (ECDSA P-256) on first start, stores it in its database and replaces it every 30 days by itself.
 - The Node fetches the Manager's public keys from the Manager it already registers with (`ManagerSettings__Url`), stores them in its database and fetches new ones whenever the Manager starts using a key the Node does not know yet. A Node restarted while the Manager is down keeps verifying with the stored keys.
-- Upgrade the Manager first. A Node refuses unsigned requests, so a Manager older than request signing loses access to upgraded Nodes. If a Node has to be upgraded first, set `ManagerSettings__AllowLegacyManager=true` on it for the time of the upgrade: it then accepts the old Manager's unsigned requests, requires signatures again as soon as it sees the upgraded Manager, and the Manager UI marks it with an orange open lock until the setting is removed.
+- Upgrade the Manager first. A Node refuses unsigned requests, so a Manager older than request signing loses access to upgraded Nodes. If a Node has to be upgraded first, set `ManagerSettings__AllowUnsignedRequestsUntilManagerSigns=true` on it for the time of the upgrade: it then accepts the old Manager's unsigned requests, requires signatures again as soon as it sees the upgraded Manager, and the Manager UI marks it with an orange open lock until the setting is removed.
 - A signature is valid for one Node name, one request and 5 minutes. Clock differences between the Manager and a Node are corrected automatically.
 
 Signing proves who sent a request, but does not encrypt it. Keep the traffic between the Manager and Nodes on a private network or put it behind HTTPS.

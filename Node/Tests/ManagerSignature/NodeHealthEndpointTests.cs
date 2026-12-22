@@ -32,8 +32,8 @@ public sealed class NodeHealthEndpointTests : IDisposable
     [Fact]
     public async Task Liveness_AnswersAtOnce_EvenWhenTheDatabaseHangs()
     {
-        // With AllowLegacyManager the signature mode depends on the stored state, i.e. on the database.
-        _factory = new NodeAppFactory(_manager, allowLegacyManager: true,
+        // With AllowUnsignedRequestsUntilManagerSigns the signature mode depends on the stored state, i.e. on the database.
+        _factory = new NodeAppFactory(_manager, allowUnsignedRequestsUntilManagerSigns: true,
             configureServices: s => s.AddScoped<IManagerTrustRepository, HangingTrustRepository>());
         var node = _factory.CreateClient();
 

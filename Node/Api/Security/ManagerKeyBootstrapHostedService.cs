@@ -10,9 +10,9 @@ internal sealed class ManagerKeyBootstrapHostedService(ManagerKeyProvider keys, 
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (keys.AllowLegacyManager)
+        if (keys.AllowUnsignedRequestsUntilManagerSigns)
         {
-            logger.LogWarning("ManagerSettings:AllowLegacyManager is on: requests without the Manager's signature are accepted while the Manager does not sign. Turn it off once the Manager is upgraded");
+            logger.LogWarning("ManagerSettings:AllowUnsignedRequestsUntilManagerSigns is on: requests without the Manager's signature are accepted while the Manager does not sign. Turn it off once the Manager is upgraded");
         }
 
         if (!keys.CanFetchKeys)

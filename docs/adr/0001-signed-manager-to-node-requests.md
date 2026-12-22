@@ -44,7 +44,7 @@ the Manager's public key, which it fetches from the Manager on its own.
   `GET /pending-deletion/applications` and both `DELETE .../pending`. Left open because the NuGet client
   uses them: `POST /applications` and `GET .../state/`; health checks stay open too.
 - **Upgrade order (2026-12-19):** the Manager is upgraded before the Nodes. A new Node refuses unsigned
-  requests by default, including from an old Manager. When a Node must go first, `ManagerSettings__AllowLegacyManager=true`
+  requests by default, including from an old Manager. When a Node must go first, `ManagerSettings__AllowUnsignedRequestsUntilManagerSigns=true`
   on that Node accepts unsigned requests until it sees a signing Manager, and the Manager UI marks such a
   Node with an orange padlock. Without the flag nothing switches a Node to unsigned mode: a 404 from a proxy
   or during a deployment does not open it, and a Node without `ManagerSettings__Url` refuses Manager
@@ -66,7 +66,7 @@ the Manager's public key, which it fetches from the Manager on its own.
   same request on the same Node for up to 5 minutes.
 - Losing state needs no action: after a Node restart or database loss it fetches the keys on the first
   request; after a Manager database loss the Manager generates a new pair and Nodes fetch it themselves.
-- Operators must upgrade the Manager before the Nodes, or set `ManagerSettings__AllowLegacyManager` on a
+- Operators must upgrade the Manager before the Nodes, or set `ManagerSettings__AllowUnsignedRequestsUntilManagerSigns` on a
   Node for the duration of the upgrade and remove it afterwards.
 - A new Manager works with old Nodes, which ignore the `Authorization` header.
 - Renaming a Node (`NodeConfiguration__Name`) creates a new entry in the Manager; the old entry is refused

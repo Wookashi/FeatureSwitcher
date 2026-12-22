@@ -279,7 +279,7 @@ Listens on **5033** (HTTP). Mount a volume at **`/data`** to persist the databas
 | `ManagerSettings__Url` | `http://localhost:5033` | URL of the Manager service. The node registers there and fetches from it the keys that verify the Manager's requests; when not set, Manager requests are refused |
 | `ManagerSettings__Username` | _(empty)_ | Manager admin username, for self-registration |
 | `ManagerSettings__Password` | _(empty)_ | Manager admin password, for self-registration |
-| `ManagerSettings__AllowLegacyManager` | `false` | Accept requests without the Manager's signature from a Manager older than request signing. Set it only while upgrading such a Manager; once the node sees the Manager signing, unsigned requests are refused again. Without it, an old Manager — or a node without `ManagerSettings__Url` — cannot change flags on this node |
+| `ManagerSettings__AllowUnsignedRequestsUntilManagerSigns` | `false` | Accept requests without the Manager's signature from a Manager older than request signing. Set it only while upgrading such a Manager; once the node sees the Manager signing, unsigned requests are refused again. Without it, an old Manager — or a node without `ManagerSettings__Url` — cannot change flags on this node |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Hosting environment |
 | `TZ` | `Europe/Warsaw` | Timezone |
 
@@ -382,7 +382,7 @@ The Manager keeps you logged in; only the affected node shows the message.
 **After upgrading a node, an older Manager can no longer reach it.**
 The node log says `The Manager does not sign its requests (older version), so this node refuses
 them`. Upgrade the Manager (recommended — always upgrade the Manager first), or set
-`ManagerSettings__AllowLegacyManager=true` on the node until the Manager is upgraded, then remove it.
+`ManagerSettings__AllowUnsignedRequestsUntilManagerSigns=true` on the node until the Manager is upgraded, then remove it.
 
 **Calling a node's API directly answers 401.**
 Every node endpoint accepts only requests signed by the Manager, except the three the client

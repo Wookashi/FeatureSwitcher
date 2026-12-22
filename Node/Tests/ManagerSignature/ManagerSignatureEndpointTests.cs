@@ -18,10 +18,10 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     private NodeAppFactory? _factory;
 
     private HttpClient CreateNode(ManagerBehavior behavior = ManagerBehavior.Keys, string? managerUrl = NodeAppFactory.ManagerUrl,
-        bool allowLegacyManager = false)
+        bool allowUnsignedRequestsUntilManagerSigns = false)
     {
         _manager.Behavior = behavior;
-        _factory = new NodeAppFactory(_manager, managerUrl, allowLegacyManager);
+        _factory = new NodeAppFactory(_manager, managerUrl, allowUnsignedRequestsUntilManagerSigns);
         return _factory.CreateClient();
     }
 
@@ -196,9 +196,9 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     [Theory]
     [InlineData(ManagerBehavior.NotFound)]
     [InlineData(ManagerBehavior.SpaFallback)]
-    internal async Task OldManager_KeepsWorkingUnsigned_WhenAllowLegacyManagerIsOn(ManagerBehavior oldManager)
+    internal async Task OldManager_KeepsWorkingUnsigned_WhenAllowUnsignedRequestsUntilManagerSignsIsOn(ManagerBehavior oldManager)
     {
-        var node = CreateNode(oldManager, allowLegacyManager: true);
+        var node = CreateNode(oldManager, allowUnsignedRequestsUntilManagerSigns: true);
         await RegisterApp(node);
 
         Assert.Equal(HttpStatusCode.OK, (await node.GetAsync("/applications")).StatusCode);
@@ -207,9 +207,9 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task UpgradedManager_IsNoticed_AndUnsignedRequestsStop_EvenWithAllowLegacyManager()
+    public async Task UpgradedManager_IsNoticed_AndUnsignedRequestsStop_EvenWithAllowUnsignedRequestsUntilManagerSigns()
     {
-        var node = CreateNode(ManagerBehavior.NotFound, allowLegacyManager: true);
+        var node = CreateNode(ManagerBehavior.NotFound, allowUnsignedRequestsUntilManagerSigns: true);
         Assert.Equal(HttpStatusCode.OK, (await node.GetAsync("/applications")).StatusCode);
 
         _manager.Behavior = ManagerBehavior.Keys;
@@ -258,9 +258,9 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     }
 
     [Fact]
-    public async Task NoManagerUrl_UnsignedRequestsAccepted_WhenAllowLegacyManagerIsOn()
+    public async Task NoManagerUrl_UnsignedRequestsAccepted_WhenAllowUnsignedRequestsUntilManagerSignsIsOn()
     {
-        var node = CreateNode(managerUrl: null, allowLegacyManager: true);
+        var node = CreateNode(managerUrl: null, allowUnsignedRequestsUntilManagerSigns: true);
 
         Assert.Equal(HttpStatusCode.OK, (await node.GetAsync("/applications")).StatusCode);
     }
@@ -306,9 +306,9 @@ public sealed class ManagerSignatureEndpointTests : IDisposable
     [Theory]
     [InlineData(ManagerBehavior.SpaFallback, NodeAppFactory.ManagerUrl)]
     [InlineData(ManagerBehavior.Keys, null)]
-    internal async Task Health_ReportsSignatureNotRequired_WithAllowLegacyManager_AndNoSigningManager(ManagerBehavior behavior, string? managerUrl)
+    internal async Task Health_ReportsSignatureNotRequired_WithAllowUnsignedRequestsUntilManagerSigns_AndNoSigningManager(ManagerBehavior behavior, string? managerUrl)
     {
-        var node = CreateNode(behavior, managerUrl, allowLegacyManager: true);
+        var node = CreateNode(behavior, managerUrl, allowUnsignedRequestsUntilManagerSigns: true);
         await node.GetAsync("/applications");
 
         var health = await node.GetFromJsonAsync<JsonElement>("/health");
