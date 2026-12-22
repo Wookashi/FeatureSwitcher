@@ -183,7 +183,7 @@ Run the pieces from source when you're developing.
 ### Prerequisites
 
 - [.NET SDK 11.0](https://dotnet.microsoft.com/download) (the client tests also run on .NET 10, so install its runtime too)
-- [Node.js 22+](https://nodejs.org/) (for the Manager web UI)
+- [Node.js 22+](https://nodejs.org/) (for the Manager web UI; the Manager's Docker image builds it with Node.js 26 LTS)
 
 > **Private NuGet feed note:** restore may try to reach a private feed
 > (`nuget.int.cuk.pl`) and fail if it's unreachable. Skip the vulnerability audit with
