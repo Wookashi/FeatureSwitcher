@@ -20,6 +20,11 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 ENV TZ=Europe/Warsaw ASPNETCORE_URLS=http://+:5216 ASPNETCORE_ENVIRONMENT=Production DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 RUN apt-get update && apt-get install -y tzdata wget tini && rm -rf /var/lib/apt/lists/*
+# The Development settings use the relative path data/fs_node.db (for dotnet run from source). This link
+# points it at the /data volume, so ASPNETCORE_ENVIRONMENT=Development (e.g. for Swagger) uses the same
+# database. /data itself is not created: without a volume the database still fails to open instead of
+# living unnoticed in the container layer.
+RUN ln -s /data /app/data
 COPY --from=build /app/publish .
 EXPOSE 5216
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD wget -qO- http://localhost:5216/health/live || exit 1

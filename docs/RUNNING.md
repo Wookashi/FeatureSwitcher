@@ -297,6 +297,19 @@ Listens on **5216** (HTTP). Health endpoints:
 Mount a volume at **`/data`** to persist the database. Give each node its own volume — see
 "Node responds 503 / logs database busy" below.
 
+### API documentation (Swagger)
+
+Swagger is served only in the Development environment, at `/swagger` (e.g. http://localhost:8080/swagger
+for the Manager from Docker Compose). To see it in a container, add `-e ASPNETCORE_ENVIRONMENT=Development`
+(or `ASPNETCORE_ENVIRONMENT: "Development"` in `docker-compose.yml`). The database stays on the `/data`
+volume. Don't use Development in production: it also turns on the dev-only settings from
+`appsettings.Development.json`, such as the Manager's dev JWT secret when `Jwt__SecretKey` is not set.
+
+In the Manager's Swagger, sign in with `POST /api/auth/login` and paste the token into **Authorize**. In
+a node's Swagger, the endpoints tagged **Client** (used by client applications) work as they are. The
+others are marked "Requires the Manager's signature": they accept only requests signed by the node's
+Manager and answer 401 from Swagger, so use the Manager's API (`/api/nodes/{nodeId}/…`) for them.
+
 > Configuration keys use the .NET double-underscore convention: `Section__Key`
 > maps to the `Section:Key` entry in `appsettings.json`.
 

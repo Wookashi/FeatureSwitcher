@@ -32,7 +32,12 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "Wookashi Feature Switcher Node API",
         Version = "v1",
+        Description =
+            "Endpoints tagged **Client** are used by client applications and work from here. The others " +
+            "accept only requests signed by this node's Manager and answer 401 here; use the Manager's API " +
+            "(`/api/nodes/{nodeId}/…`) for them.",
     });
+    options.OperationFilter<ManagerSignatureOperationFilter>();
 });
 var dbConnectionString = builder.Configuration["NodeConfiguration:ConnectionString"] ?? string.Empty;
 builder.Services.AddDatabase(dbConnectionString);

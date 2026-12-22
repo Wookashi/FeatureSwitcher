@@ -105,6 +105,41 @@ public sealed class NodeEndpointProtectionTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Swagger_MarksExactlyTheProtectedEndpoints()
+    {
+        static string Normalize(string description) => description.TrimEnd('/');
+
+        var protectedOperations = Endpoints()
+            .Where(e => !IsOpen(e))
+            .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"])
+                .Select(m => Normalize($"{m} /{e.RoutePattern.RawText!.TrimStart('/')}")))
+            .ToHashSet();
+
+        var json = await _factory.CreateClient().GetStringAsync("/swagger/v1/swagger.json");
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        var marked = new List<string>();
+        var unmarked = new List<string>();
+        foreach (var path in document.RootElement.GetProperty("paths").EnumerateObject())
+        {
+            foreach (var operation in path.Value.EnumerateObject())
+            {
+                var name = Normalize($"{operation.Name.ToUpperInvariant()} {path.Name}");
+                var description = operation.Value.TryGetProperty("description", out var d) ? d.GetString() ?? "" : "";
+                var has401 = operation.Value.GetProperty("responses").TryGetProperty("401", out _);
+                var hasNote = description.Contains(ManagerSignatureOperationFilter.Note, StringComparison.Ordinal);
+                Assert.True(has401 == hasNote, $"{name}: the 401 response and the signature note must come together.");
+                (hasNote ? marked : unmarked).Add(name);
+            }
+        }
+
+        // Health checks are not in Swagger, so every documented open endpoint is a client endpoint.
+        Assert.Equal(protectedOperations.OrderBy(o => o), marked.OrderBy(o => o));
+        Assert.Equal(
+            ExpectedOpenEndpoints.Where(e => !e.StartsWith("* ", StringComparison.Ordinal)).Select(Normalize).OrderBy(o => o),
+            unmarked.OrderBy(o => o));
+    }
+
     public void Dispose()
     {
         _factory.DisposeAndDeleteDatabase();
