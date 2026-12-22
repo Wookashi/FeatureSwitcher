@@ -57,6 +57,6 @@ enough to use that teams phase them out.
 - Classes deriving from `FeatureStateModel` no longer compile; use `FeatureStateModel` itself or implement
   `IFeatureStateModel`.
 - Legacy names are easy to find in code (`WithLegacyName`, `AllowLegacyApplicationName`) and in the startup
-  log. A future major version is expected to remove the exception.
+  log. A future major version may remove the exception; no version is planned for it.
 - Node and Manager are unchanged and keep accepting every name the URL rules allow, so older clients keep
   working.

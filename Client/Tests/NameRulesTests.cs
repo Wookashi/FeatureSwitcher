@@ -23,11 +23,11 @@ public class NameRulesTests
     }
 
     [Fact]
-    public void FeatureName_UpToRecommendedMaxLength_IsAllowed()
+    public void FeatureName_UpToFormatMaxLength_IsAllowed()
     {
-        var name = "F" + new string('x', NameLimits.RecommendedMaxLength - 1);
+        var name = "F" + new string('x', NameLimits.FormatMaxLength - 1);
 
-        Assert.Equal(NameLimits.RecommendedMaxLength, new FeatureStateModel(name).Name.Length);
+        Assert.Equal(NameLimits.FormatMaxLength, new FeatureStateModel(name).Name.Length);
     }
 
     [Theory]
@@ -46,14 +46,14 @@ public class NameRulesTests
     }
 
     [Fact]
-    public void FeatureName_OverRecommendedMaxLength_ThrowsAndPointsToLegacyName()
+    public void FeatureName_OverFormatMaxLength_ThrowsAndPointsToLegacyName()
     {
-        var name = "F" + new string('x', NameLimits.RecommendedMaxLength);
+        var name = "F" + new string('x', NameLimits.FormatMaxLength);
 
         var ex = Assert.Throws<ArgumentException>(() => new FeatureStateModel(name));
 
         Assert.Contains($"{name.Length} characters", ex.Message);
-        Assert.Contains($"at most {NameLimits.RecommendedMaxLength} characters", ex.Message);
+        Assert.Contains($"at most {NameLimits.FormatMaxLength} characters", ex.Message);
         Assert.Contains("FeatureStateModel.WithLegacyName", ex.Message);
     }
 
@@ -73,25 +73,25 @@ public class NameRulesTests
     [Fact]
     public void LegacyFeatureName_UpToMaxLength_IsAllowed()
     {
-        var name = "F" + new string('x', NameLimits.MaxLength - 1);
+        var name = "F" + new string('x', NameLimits.LegacyMaxLength - 1);
 
-        Assert.Equal(NameLimits.MaxLength, FeatureStateModel.WithLegacyName(name).Name.Length);
+        Assert.Equal(NameLimits.LegacyMaxLength, FeatureStateModel.WithLegacyName(name).Name.Length);
     }
 
     [Fact]
     public void FeatureName_OverMaxLength_Throws()
     {
-        var ex = Assert.Throws<ArgumentException>(() => new FeatureStateModel(new string('x', NameLimits.MaxLength + 1)));
+        var ex = Assert.Throws<ArgumentException>(() => new FeatureStateModel(new string('x', NameLimits.LegacyMaxLength + 1)));
 
-        Assert.Contains($"the limit is {NameLimits.MaxLength}", ex.Message);
+        Assert.Contains($"the limit is {NameLimits.LegacyMaxLength}", ex.Message);
     }
 
     [Fact]
     public void LegacyFeatureName_OverMaxLength_Throws()
     {
-        var ex = Assert.Throws<ArgumentException>(() => FeatureStateModel.WithLegacyName(new string('x', NameLimits.MaxLength + 1)));
+        var ex = Assert.Throws<ArgumentException>(() => FeatureStateModel.WithLegacyName(new string('x', NameLimits.LegacyMaxLength + 1)));
 
-        Assert.Contains($"the limit is {NameLimits.MaxLength}", ex.Message);
+        Assert.Contains($"the limit is {NameLimits.LegacyMaxLength}", ex.Message);
     }
 
     [Theory]
@@ -135,9 +135,9 @@ public class NameRulesTests
     }
 
     [Fact]
-    public void ApplicationName_OverRecommendedMaxLength_ThrowsInFeatureManager()
+    public void ApplicationName_OverFormatMaxLength_ThrowsInFeatureManager()
     {
-        var applicationName = "A" + new string('x', NameLimits.RecommendedMaxLength);
+        var applicationName = "A" + new string('x', NameLimits.FormatMaxLength);
 
         var ex = Assert.Throws<ArgumentException>(() => CreateManager(applicationName, [new FeatureStateModel("Flag")]));
 
@@ -205,7 +205,7 @@ public class NameRulesTests
     public void LegacyNames_LogOneWarningListingThem()
     {
         var logger = new Mock<ILogger<FeatureManager>>();
-        var longName = "F" + new string('x', NameLimits.RecommendedMaxLength);
+        var longName = "F" + new string('x', NameLimits.FormatMaxLength);
 
         FeatureManager.CreateWithLegacyApplicationName(
             "Application With Spaces",

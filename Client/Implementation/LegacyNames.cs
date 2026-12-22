@@ -12,7 +12,7 @@ internal static class LegacyNames
     /// </summary>
     internal const string FeatureObsoleteMessage =
         "Feature names longer than 50 characters or outside the format (ASCII letters, digits, '_', '-', '.', " +
-        "starting with a letter) are kept only for existing flags and will stop working in a future major " +
+        "starting with a letter) are kept only for existing flags and may stop working in a future major " +
         "version. Rename the flag when you can: a renamed flag is a new flag on the Node.";
 
     /// <summary>
@@ -20,7 +20,7 @@ internal static class LegacyNames
     /// </summary>
     internal const string ApplicationObsoleteMessage =
         "Application names longer than 50 characters or outside the format (ASCII letters, digits, '_', '-', '.', " +
-        "starting with a letter) are kept only for existing applications and will stop working in a future " +
+        "starting with a letter) are kept only for existing applications and may stop working in a future " +
         "major version. Rename the application when you can: a renamed application gets new flags on the Node.";
 
     /// <summary>

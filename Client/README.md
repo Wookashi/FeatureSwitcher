@@ -128,7 +128,7 @@ from its initial state), create it with FeatureStateModel.WithLegacyName(...).
 | none of `/ \ ? # %` or control characters | they break the Node's URLs; the flag could not be read and silently kept its cached state |
 
 The same rules apply to the application name. The limits are available as constants in `NameLimits`
-(`RecommendedMaxLength` = 50, `MaxLength` = 100).
+(`FormatMaxLength` = 50, `LegacyMaxLength` = 100).
 
 ### Existing flags with names outside the format
 
@@ -162,7 +162,7 @@ var configuration = new FeatureSwitcherBasicClientConfiguration("Sklep interneto
 
 The URL-safe rules above still apply to legacy names. At startup the client logs one warning listing the
 names that use the exception, so they can be found and replaced as the flags are retired; `WithLegacyName`
-and `AllowLegacyApplicationName` are also easy to find in the code. A future major version will remove the
+and `AllowLegacyApplicationName` are also easy to find in the code. A future major version may remove the
 exception. Custom `IFeatureStateModel` and `IFeatureSwitcherBasicClientConfiguration` implementations cannot
 use it: their names must follow the format. `FeatureStateModel` is sealed since 2.0, so every instance goes
 through these checks. The `FeatureManager` reads each feature name once, when it is created: that checked

@@ -527,7 +527,7 @@ public class FeatureManager : IFeatureManager
         {
             _logger.LogWarning(
                 "{Count} name(s) are outside the required format ({Format}) and work only through the legacy-name " +
-                "exception (FeatureStateModel.WithLegacyName, AllowLegacyApplicationName). They will stop working " +
+                "exception (FeatureStateModel.WithLegacyName, AllowLegacyApplicationName). They may stop working " +
                 "in a future major version of the client; rename them as the flags are retired — a renamed flag is " +
                 "a new flag on the Node. Names: {Names}",
                 legacy.Count, NameValidator.FormatDescription, string.Join("; ", legacy));

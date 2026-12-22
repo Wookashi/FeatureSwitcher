@@ -14,7 +14,7 @@ internal static class NameValidator
 
     /// <summary>
     /// Throws <see cref="ArgumentException"/> for names that cannot work: empty, with leading or trailing
-    /// whitespace, longer than <see cref="NameLimits.MaxLength"/>, or with characters that break URLs.
+    /// whitespace, longer than <see cref="NameLimits.LegacyMaxLength"/>, or with characters that break URLs.
     /// </summary>
     /// <param name="kind">"Feature" or "Application", for the message.</param>
     /// <param name="name">The name to check.</param>
@@ -31,11 +31,11 @@ internal static class NameValidator
             throw new ArgumentException($"{kind} name '{name}' must not start or end with whitespace.", paramName);
         }
 
-        if (name.Length > NameLimits.MaxLength)
+        if (name.Length > NameLimits.LegacyMaxLength)
         {
             throw new ArgumentException(
-                $"{kind} name '{Shorten(name)}' is {name.Length} characters long, the limit is {NameLimits.MaxLength} " +
-                $"(required for new names: at most {NameLimits.RecommendedMaxLength}). Put details in the feature description instead.",
+                $"{kind} name '{Shorten(name)}' is {name.Length} characters long, the limit is {NameLimits.LegacyMaxLength} " +
+                $"(required for new names: at most {NameLimits.FormatMaxLength}). Put details in the feature description instead.",
                 paramName);
         }
 
@@ -52,7 +52,7 @@ internal static class NameValidator
 
     /// <summary>
     /// Throws <see cref="ArgumentException"/> for names outside the required format: longer than
-    /// <see cref="NameLimits.RecommendedMaxLength"/>, or not made of ASCII letters, digits, <c>_</c>,
+    /// <see cref="NameLimits.FormatMaxLength"/>, or not made of ASCII letters, digits, <c>_</c>,
     /// <c>-</c> and <c>.</c> starting with a letter. Existing flags keep such names only through the
     /// explicit legacy-name exception, which <paramref name="legacyHint"/> describes.
     /// </summary>
@@ -77,7 +77,7 @@ internal static class NameValidator
     /// The required format, for messages.
     /// </summary>
     internal static readonly string FormatDescription =
-        $"at most {NameLimits.RecommendedMaxLength} characters, ASCII letters, digits, '_', '-' and '.', starting with a letter";
+        $"at most {NameLimits.FormatMaxLength} characters, ASCII letters, digits, '_', '-' and '.', starting with a letter";
 
     /// <summary>
     /// Why the name does not follow the required format, or <c>null</c> when it does.
@@ -85,7 +85,7 @@ internal static class NameValidator
     internal static string? FormatProblem(string name)
     {
         var problems = new List<string>();
-        if (name.Length > NameLimits.RecommendedMaxLength)
+        if (name.Length > NameLimits.FormatMaxLength)
         {
             problems.Add($"{name.Length} characters");
         }

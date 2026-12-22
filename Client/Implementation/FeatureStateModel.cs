@@ -103,7 +103,7 @@ public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
     /// Creates a new feature state.
     /// </summary>
     /// <param name="name">
-    /// Unique name for this feature: at most <see cref="NameLimits.RecommendedMaxLength"/> characters, ASCII
+    /// Unique name for this feature: at most <see cref="NameLimits.FormatMaxLength"/> characters, ASCII
     /// letters, digits, <c>_</c>, <c>-</c> and <c>.</c>, starting with a letter; see <see cref="NameLimits"/>.
     /// An existing flag whose name is outside this format can keep it through <see cref="WithLegacyName"/>.
     /// </param>
@@ -137,18 +137,18 @@ public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
 
     /// <summary>
     /// Creates a feature state for an existing flag whose name is outside the required format (longer than
-    /// <see cref="NameLimits.RecommendedMaxLength"/> characters, with diacritics, spaces or other characters),
+    /// <see cref="NameLimits.FormatMaxLength"/> characters, with diacritics, spaces or other characters),
     /// so the flag keeps its name and its state on the Node. Every use is a compiler warning (CS0618) and the
     /// client logs these names at startup; rename the flag when you can — a renamed flag is a new flag on the
     /// Node, starting from its initial state. The limits that keep URLs working still apply: at most
-    /// <see cref="NameLimits.MaxLength"/> characters, none of <c>/ \ ? # %</c> or control characters.
+    /// <see cref="NameLimits.LegacyMaxLength"/> characters, none of <c>/ \ ? # %</c> or control characters.
     /// </summary>
     /// <param name="name">The existing name of the flag.</param>
     /// <param name="initialState">See <see cref="FeatureStateModel(string, bool)"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="name"/> is empty, starts or ends with whitespace, is longer than
-    /// <see cref="NameLimits.MaxLength"/> characters or contains characters that break URLs.
+    /// <see cref="NameLimits.LegacyMaxLength"/> characters or contains characters that break URLs.
     /// </exception>
     /// <example>
     /// <code>

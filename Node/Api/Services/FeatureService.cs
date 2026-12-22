@@ -8,8 +8,8 @@ namespace Wookashi.FeatureSwitcher.Node.Api.Services;
 internal sealed class FeatureService
 {
     /// <summary>
-    /// Recommended maximum length of application and feature names; mirrors <c>NameLimits</c> in the
-    /// client. Longer names are accepted and only logged.
+    /// Recommended maximum length of application and feature names; mirrors <c>NameLimits.FormatMaxLength</c>
+    /// in the client, which requires it for new names. Longer names are accepted and only logged.
     /// </summary>
     internal const int RecommendedNameMaxLength = 50;
 
