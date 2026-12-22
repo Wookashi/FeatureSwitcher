@@ -37,6 +37,13 @@ internal sealed class FakeManager : IDisposable
         return kid;
     }
 
+    /// <summary>Stops publishing a key, as the Manager does 7 days after retiring it.</summary>
+    public void RemoveKey(string kid)
+    {
+        _keys[kid].Dispose();
+        _keys.Remove(kid);
+    }
+
     public ManagerPublicKeyDto PublicKey(string kid)
     {
         var q = _keys[kid].ExportParameters(false).Q;
@@ -102,7 +109,7 @@ internal sealed class FakeManager : IDisposable
     }
 }
 
-internal enum ManagerBehavior
+public enum ManagerBehavior
 {
     Keys,
     NotFound,

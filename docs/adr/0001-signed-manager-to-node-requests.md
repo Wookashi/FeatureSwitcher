@@ -35,6 +35,11 @@ the Manager's public key, which it fetches from the Manager on its own.
   is never refused because of a new key.
 - The Node stores the last fetched public keys in its database, so it verifies signatures after a restart
   without reaching the Manager.
+- **Daily key refresh (2026-12-23):** the Node also fetches the keys once a day. Before, it fetched only at
+  startup and for an unknown `kid`, so it kept trusting a retired key until the Manager's next rotation
+  (about 60 days after the key was created instead of 37). The daily fetch takes only a list of keys: an
+  answer without keys (404, the web UI page) or no answer keeps the known keys and mode, so a proxy error or
+  a deployment never changes how the Node verifies.
 - A token rejected for its time gets a 401 with the Node's `Date` header. The Manager remembers the clock
   offset for that Node and retries once.
 - The Manager rotates its key every 30 days. A new key is published one hour before first use; a retired

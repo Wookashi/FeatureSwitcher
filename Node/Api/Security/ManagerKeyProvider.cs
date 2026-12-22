@@ -14,6 +14,7 @@ namespace Wookashi.FeatureSwitcher.Node.Api.Security;
 /// on the next request:
 /// <list type="bullet">
 /// <item>a token with an unknown key id triggers a fetch,</item>
+/// <item>the keys are fetched again every <see cref="KeyRefreshInterval"/>, so keys the Manager retired stop being trusted,</item>
 /// <item>200 with keys = the Manager signs; 404 or its web UI page (HTML) = the Manager predates signing,</item>
 /// <item>any other outcome keeps what was known before (the Manager being down changes nothing),</item>
 /// <item>what was learned is stored in the node database, so a restarted node verifies without the Manager.</item>
@@ -35,6 +36,12 @@ internal sealed class ManagerKeyProvider
     /// a Manager that was downgraded. Such requests do not wait: they use what is known.
     /// </summary>
     internal static readonly TimeSpan UnsignedRecheckInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How often the keys are fetched without a reason. Without it a node would trust a retired key until the
+    /// Manager's next rotation; with it, at most this long after the Manager stops publishing the key.
+    /// </summary>
+    internal static readonly TimeSpan KeyRefreshInterval = TimeSpan.FromDays(1);
 
     /// <summary>Kept well under the Manager's 5 s request timeout: a fetch can run inside a Manager request.</summary>
     internal static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(3);
@@ -124,6 +131,17 @@ internal sealed class ManagerKeyProvider
         return RefreshAsync(RefreshKind.Startup, _timeProvider.GetUtcNow());
     }
 
+    /// <summary>
+    /// Fetches the Manager's current keys, so keys it no longer publishes are dropped. Only a list of keys is
+    /// taken: an answer that looks like a Manager without signing (404, its web page) or no answer keeps what
+    /// is known, so a proxy error or a deployment never changes how the node verifies.
+    /// </summary>
+    public Task RefreshKeysAsync()
+    {
+        EnsureLoaded();
+        return RefreshAsync(RefreshKind.Scheduled, _timeProvider.GetUtcNow());
+    }
+
     private async Task RefreshAsync(RefreshKind kind, DateTimeOffset requestedAt)
     {
         if (_keysUrl is null)
@@ -152,6 +170,12 @@ internal sealed class ManagerKeyProvider
             var fetched = await FetchAsync();
             if (fetched is null)
             {
+                return;
+            }
+
+            if (kind == RefreshKind.Scheduled && fetched.Mode != ManagerSignatureMode.Signing)
+            {
+                _logger.LogWarning("The scheduled fetch of the Manager signing keys from {Url} got no keys; keeping the known keys", _keysUrl);
                 return;
             }
 
@@ -339,6 +363,7 @@ internal sealed class ManagerKeyProvider
         Startup,
         UnknownKey,
         UnsignedRecheck,
+        Scheduled,
     }
 
     private sealed record TrustState(ManagerSignatureMode Mode, IReadOnlyDictionary<string, ManagerPublicKeyDto> Keys)

@@ -2,10 +2,12 @@ namespace Wookashi.FeatureSwitcher.Node.Api.Security;
 
 /// <summary>
 /// Learns the Manager's signing keys right after startup, so the first Manager request does not wait
-/// for a fetch. Runs in the background: startup never waits for the Manager, and a failure only means
-/// the keys are fetched on the first Manager request instead.
+/// for a fetch, and then fetches them again every <see cref="ManagerKeyProvider.KeyRefreshInterval"/>, so
+/// keys the Manager retired stop being trusted. Runs in the background: startup never waits for the
+/// Manager, and a failure only means the keys are fetched on the first Manager request instead.
 /// </summary>
-internal sealed class ManagerKeyBootstrapHostedService(ManagerKeyProvider keys, ILogger<ManagerKeyBootstrapHostedService> logger)
+internal sealed class ManagerKeyBootstrapHostedService(
+    ManagerKeyProvider keys, TimeProvider timeProvider, ILogger<ManagerKeyBootstrapHostedService> logger)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -28,6 +30,23 @@ internal sealed class ManagerKeyBootstrapHostedService(ManagerKeyProvider keys, 
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Could not initialize the Manager signing keys; they will be fetched on the first Manager request");
+        }
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(ManagerKeyProvider.KeyRefreshInterval, timeProvider, stoppingToken);
+                await keys.RefreshKeysAsync();
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not refresh the Manager signing keys; the known keys are kept");
+            }
         }
     }
 }
