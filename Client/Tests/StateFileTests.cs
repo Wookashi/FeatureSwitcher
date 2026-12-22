@@ -325,6 +325,8 @@ public sealed class StateFileTests : IDisposable
         await sync.SynchronizeOnceAsync(CancellationToken.None);
         Assert.False(File.Exists(StatePath));
         Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("does not support state synchronization"));
+        // Later attempts leave a Debug entry, so the log shows that checking goes on.
+        Assert.Single(logger.Entries, e => e.Level == LogLevel.Debug && e.Message.Contains("still does not support state synchronization"));
 
         // The Node is updated; the application is not restarted.
         node.Respond = _ => Json(new Dictionary<string, bool> { ["Payments"] = true });
@@ -419,6 +421,32 @@ public sealed class StateFileTests : IDisposable
         var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
         Assert.DoesNotContain("Another process may be holding the file", warning.Message);
     }
+
+    // The exception text ends with a full stop and the template continues the sentence, which used to show "denied..".
+    [Fact]
+    public async Task Writing_WhenTheReasonEndsWithAFullStop_LogsASingleFullStop()
+    {
+        var node = new FakeNode { Respond = _ => Json(new Dictionary<string, bool> { ["Payments"] = true }) };
+        var manager = new FeatureManager(AppName, EnvironmentName, new Uri(NodeAddress), Features(), Factory(node));
+        var logger = new CapturingLogger<FeatureStateSyncService>();
+        var sync = new FeatureStateSyncService(
+            manager, AppName, EnvironmentName, StatePath, TimeSpan.FromHours(1), logger,
+            writeRetryDelays: [],
+            write: (_, _) => throw new UnauthorizedAccessException("Access to the path is denied."));
+
+        await sync.SynchronizeOnceAsync(CancellationToken.None);
+
+        var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.Contains("Access to the path is denied. Without the file", warning.Message);
+        Assert.DoesNotContain("..", warning.Message);
+    }
+
+    [Theory]
+    [InlineData("Access to the path is denied.", "Access to the path is denied")]
+    [InlineData("The Node did not answer within 00:00:03. ", "The Node did not answer within 00:00:03")]
+    [InlineData("No answer", "No answer")]
+    public void LogTextReason_DropsTheClosingFullStop(string message, string expected) =>
+        Assert.Equal(expected, LogText.Reason(new InvalidOperationException(message)));
 
     [Fact]
     public async Task BackgroundLoop_SynchronizesRightAfterStart_AndStopsCleanly()

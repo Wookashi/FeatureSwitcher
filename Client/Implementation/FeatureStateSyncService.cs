@@ -108,7 +108,7 @@ internal sealed class FeatureStateSyncService : IHostedService
         {
             _logger.LogWarning(
                 "Feature states were not synchronized into the state file {StateFilePath}: {Reason}. The file keeps the previous states; next attempt in {Interval}.",
-                _stateFilePath, ex.Message, _interval);
+                _stateFilePath, LogText.Reason(ex), _interval);
             _lastWriteSucceeded = false;
             return;
         }
@@ -123,6 +123,12 @@ internal sealed class FeatureStateSyncService : IHostedService
                     "without restarting the application. Feature checks are not affected.",
                     _stateFilePath, _interval);
                 _olderNodeReported = true;
+            }
+            else
+            {
+                _logger.LogDebug(
+                    "The Node still does not support state synchronization, so the state file {StateFilePath} is not written; next check in {Interval}.",
+                    _stateFilePath, _interval);
             }
 
             _lastWriteSucceeded = false;
@@ -157,7 +163,7 @@ internal sealed class FeatureStateSyncService : IHostedService
                 _logger.LogWarning(
                     "Feature states could not be written to the state file {StateFilePath}: {Reason}. Without the file the application " +
                     "cannot start while the Node is unavailable; feature checks are not affected. {Fix} Writing is retried every {Interval}.",
-                    _stateFilePath, ex.Message, ex is UnauthorizedAccessException ? FeatureStateFile.WriteFixHint() : FeatureStateFile.LockedFileHint(),
+                    _stateFilePath, LogText.Reason(ex), ex is UnauthorizedAccessException ? FeatureStateFile.WriteFixHint() : FeatureStateFile.LockedFileHint(),
                     _interval);
                 _writeFailureReported = true;
             }

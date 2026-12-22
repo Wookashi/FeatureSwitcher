@@ -343,6 +343,12 @@ The application never starts on the `initialState` values of all its features: r
 nobody set is worse than not starting. A restart policy (e.g. Docker `--restart`, Kubernetes, systemd, the
 recovery options of a Windows service) starts it again; once the Node answers, it starts normally.
 
+**Windows service:** `Start-Service` reports success even when the service stops a few
+seconds later because it cannot start: the .NET host tells Windows it has started before the client
+registers the features. A failed start shows as the state `Stopped` with exit code 1067 and event 7031 in the
+System log. With recovery options set (e.g. `sc.exe failure <name> reset= 0 actions= restart/30000`) Windows
+starts the service again after the delay.
+
 **IIS does not start it again by itself.** With in-process hosting (the default), a worker process whose
 application failed to start keeps answering **HTTP 500.30**, even after the Node is back, until the
 application pool is recycled or the site restarted. Give applications in IIS a working state file (see

@@ -68,7 +68,7 @@ internal static class FeatureStateFile
     // In IIS a loaded user profile is not enough on its own: with setProfileEnvironment=false (the default on
     // some servers) the profile's environment is not set and LocalApplicationData points to the system profile,
     // which the pool identity cannot write. Found on IIS 10 / Windows 11; both settings are needed.
-    private static string IisProfileFix(string appPoolId) =>
+    internal static string IisProfileFix(string appPoolId) =>
         "enable \"Load User Profile\" and set \"setProfileEnvironment\" to true for the pool " +
         $"(PowerShell: Set-ItemProperty 'IIS:\\AppPools\\{appPoolId}' -Name processModel.loadUserProfile -Value $true; " +
         "the same with processModel.setProfileEnvironment), then recycle the pool";

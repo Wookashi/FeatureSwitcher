@@ -126,6 +126,19 @@ public class FeatureSwitcherStartupServiceTests
         Assert.DoesNotContain("restart policy does it automatically", hint);
     }
 
+    // The hint used to send readers to "the state file entry above", which without a pool profile only says that
+    // the file does not exist yet; the pool settings have to be in the hint itself.
+    [Fact]
+    public void RestartHint_InIis_NamesThePoolSettingsItself()
+    {
+        var hint = FeatureSwitcherStartupService.RestartHint(appPoolId: "ShopPool");
+
+        Assert.Contains("Load User Profile", hint);
+        Assert.Contains("setProfileEnvironment", hint);
+        Assert.Contains("Set-ItemProperty 'IIS:\\AppPools\\ShopPool'", hint);
+        Assert.DoesNotContain("entry above", hint);
+    }
+
     [Fact]
     public void RestartHint_OutsideIis_NamesARestartPolicy()
     {

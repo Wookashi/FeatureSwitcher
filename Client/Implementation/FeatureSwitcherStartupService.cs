@@ -59,7 +59,7 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
                 _logger.LogError(
                     "Feature registration failed at startup and the application does not start: {Reason}. " +
                     "Without the Node it starts only on the states from the state file, and {StateFile}. {Restart}",
-                    ex.Message,
+                    LogText.Reason(ex),
                     _stateFileEnabled
                         ? "there is no usable one (see the state file entry above)"
                         : "the state file is turned off (useStateFile: false)",
@@ -147,8 +147,8 @@ internal sealed class FeatureSwitcherStartupService : IHostedService
                    $"(PowerShell: Restart-WebAppPool '{appPoolId}').";
         // With the state file turned off no pool setting lets the application start without the Node.
         return stateFileEnabled
-            ? hint + " To start without the Node next time, the pool needs a working state file " +
-                     "(\"Load User Profile\" and \"setProfileEnvironment\", see the state file entry above)."
+            ? hint + " To start without the Node next time, the application needs a state file, which it writes while it runs " +
+                     $"with the Node; for that, if not done yet, {FeatureStateFile.IisProfileFix(appPoolId)}."
             : hint;
     }
 
