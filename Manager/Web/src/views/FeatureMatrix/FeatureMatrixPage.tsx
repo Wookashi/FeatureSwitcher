@@ -213,13 +213,22 @@ function hasDifferences(row: FeatureMatrixRow, nodeNames: string[], mode: DiffMo
  * Why a node accepts Manager requests without the Manager's signature, or null when it requires the
  * signature (or its state is not known yet). Only a node that answered its health check is judged.
  */
-function unsignedNodeHint(state: NodeStateDto | undefined): string | null {
+function unsignedNodeReason(state: NodeStateDto | undefined): 'setting' | 'oldVersion' | null {
   if (!state?.version || state.managerSignatureRequired === true) {
     return null;
   }
-  return state.managerSignatureRequired === false
-    ? 'Unsigned: ManagerSettings__AllowUnsignedRequestsUntilManagerSigns is on for this node, so anyone who can reach it can change its flags. Turn it off once the Manager is upgraded.'
-    : 'Unsigned: this node version does not check that requests come from this Manager, so anyone who can reach it can change its flags. Upgrade the node.';
+  return state.managerSignatureRequired === false ? 'setting' : 'oldVersion';
+}
+
+function unsignedNodeHint(state: NodeStateDto | undefined): string | null {
+  switch (unsignedNodeReason(state)) {
+    case 'setting':
+      return 'Unsigned: ManagerSettings__AllowUnsignedRequestsUntilManagerSigns is on for this node, so anyone who can reach it can change its flags. Turn it off once the Manager is upgraded.';
+    case 'oldVersion':
+      return 'Unsigned: this node version does not check that requests come from this Manager, so anyone who can reach it can change its flags. Upgrade the node.';
+    default:
+      return null;
+  }
 }
 
 export default function FeatureMatrixPage() {
@@ -248,6 +257,15 @@ export default function FeatureMatrixPage() {
       .map((name) => byName.get(name))
       .filter((n): n is NodeDto => Boolean(n));
   }, [nodes, orderedNames]);
+
+  const unsignedNodes = useMemo(
+    () =>
+      orderedNodes.flatMap((node) => {
+        const reason = unsignedNodeReason(nodeStates.get(node.name));
+        return reason ? [{ name: node.name, reason }] : [];
+      }),
+    [orderedNodes, nodeStates]
+  );
 
   const stats = useMemo(() => {
     const applications = new Set(rows.map((r) => r.application));
@@ -742,6 +760,34 @@ export default function FeatureMatrixPage() {
               </Card>
             </Col>
           </Row>
+
+          {/* Nodes that accept unsigned requests: the only state in which the request signature protects nothing */}
+          {unsignedNodes.length > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              icon={<UnlockOutlined />}
+              style={{ marginBottom: 16 }}
+              message={`${unsignedNodes.length} node${unsignedNodes.length !== 1 ? 's accept' : ' accepts'} requests without the Manager's signature`}
+              description={
+                <>
+                  <div>Anyone who can reach {unsignedNodes.length !== 1 ? 'these nodes' : 'this node'} can change {unsignedNodes.length !== 1 ? 'their' : 'its'} flags.</div>
+                  <ul style={{ margin: '8px 0 0 0', paddingLeft: 20 }}>
+                    {unsignedNodes.map(({ name, reason }) => (
+                      <li key={name}>
+                        <Text strong>{name}</Text>:{' '}
+                        {reason === 'setting' ? (
+                          <>turn off <Text code>ManagerSettings__AllowUnsignedRequestsUntilManagerSigns</Text> once the Manager is upgraded</>
+                        ) : (
+                          'upgrade the node'
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              }
+            />
+          )}
 
           {/* Errors Alert */}
           {errors.length > 0 && (

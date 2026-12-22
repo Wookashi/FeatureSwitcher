@@ -119,7 +119,7 @@ Only the Manager can change flags on a Node. Every request the Manager sends to 
 - Upgrade the Manager first. A Node refuses unsigned requests, so a Manager older than request signing loses access to upgraded Nodes. If a Node has to be upgraded first, set `ManagerSettings__AllowUnsignedRequestsUntilManagerSigns=true` on it for the time of the upgrade: it then accepts the old Manager's unsigned requests, requires signatures again as soon as it sees the upgraded Manager, and the Manager UI marks it with an orange open lock until the setting is removed.
 - A signature is valid for one Node name, one request and 5 minutes. Clock differences between the Manager and a Node are corrected automatically.
 
-Signing proves who sent a request, but does not encrypt it. Keep the traffic between the Manager and Nodes on a private network or put it behind HTTPS.
+Signing proves who sent a request, but does not encrypt it, and a Node trusts the keys it fetches from `ManagerSettings__Url`. Over plain `http://`, anyone who can intercept or redirect the traffic between a Node and the Manager can read it and give the Node a key of their own, and with that key change the Node's flags. Use `https://` for `ManagerSettings__Url` and for the Node addresses (`NodeConfiguration__Address`) whenever the traffic leaves a network that only the Manager and the Nodes can reach, such as a single Docker network.
 
 If the Feature Matrix shows **Signature rejected** for a node, see [Troubleshooting](docs/RUNNING.md#troubleshooting).
 

@@ -294,6 +294,14 @@ Listens on **5216** (HTTP). Health endpoints:
   signed by its Manager). Used by the Manager UI to show node status, version and the unsigned-node mark.
   Don't use it as a liveness probe: the Manager check can take longer than a typical probe timeout.
 
+**HTTP or HTTPS between the Manager and the Nodes.** The node accepts flag changes only when they are
+signed with a key it fetched from `ManagerSettings__Url`. Over plain `http://` that fetch is not protected:
+anyone who can intercept or redirect the traffic can give the node a key of their own and then change its
+flags, and can read flag data on the way. `http://` is fine when the Manager and the nodes share a network
+only they can reach (for example one Docker network or one host). Otherwise use `https://` for
+`ManagerSettings__Url` and for `NodeConfiguration__Address`, for example behind a reverse proxy that
+terminates TLS; the containers themselves listen on HTTP.
+
 Mount a volume at **`/data`** to persist the database. Give each node its own volume — see
 "Node responds 503 / logs database busy" below.
 

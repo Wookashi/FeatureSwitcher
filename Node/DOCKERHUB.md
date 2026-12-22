@@ -41,6 +41,9 @@ docker run -d \
 >
 > Flag changes are accepted only when signed by that Manager. The Node fetches the
 > Manager's public keys from `ManagerSettings__Url` by itself; there is nothing to configure.
+> Use `https://` for `ManagerSettings__Url` and `NodeConfiguration__Address` when the traffic leaves a
+> network that only the Manager and the Nodes can reach: over plain `http://`, whoever can intercept it can
+> give the Node a key of their own and change its flags.
 > Upgrade the Manager before the Nodes; a Manager older than request signing is refused unless
 > `ManagerSettings__AllowUnsignedRequestsUntilManagerSigns=true` is set on the Node for the time of the upgrade.
 
