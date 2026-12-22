@@ -1,18 +1,14 @@
-<Project Sdk="Microsoft.VisualStudio.JavaScript.Sdk/0.4.0-alpha">
-    <PropertyGroup Label="Globals">
-        <ProjectGuid>9b164506-1b35-417a-8a06-22b18aad74c7</ProjectGuid>
-        <Configurations>Debug;Release</Configurations>
-        <Platforms>AnyCPU</Platforms>
+<Project Sdk="Microsoft.VisualStudio.JavaScript.Sdk/1.0.7784132">
+    <PropertyGroup>
+        <!-- Started by the IDE (Rider, Visual Studio): the Vite dev server. -->
+        <StartupCommand>npm run dev</StartupCommand>
+        <!-- The UI is built with npm (npm run build, the Manager's Dockerfile), not by dotnet: dotnet build and
+             dotnet test of the solution then need no Node.js and do not run npm. -->
+        <ShouldRunNpmInstall>false</ShouldRunNpmInstall>
+        <ShouldRunBuildScript>false</ShouldRunBuildScript>
+        <BuildOutputFolder>$(MSBuildProjectDirectory)/dist</BuildOutputFolder>
+        <!-- The SDK writes $(IntermediateOutputPath)\package.g.props; with the default obj\<Configuration>\ path that
+             creates a folder literally named "obj\Release" on macOS and Linux, outside the ignored obj/. -->
+        <IntermediateOutputPath>obj/$(Configuration)/</IntermediateOutputPath>
     </PropertyGroup>
-    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-        <StartupCommand>set BROWSER=none&amp;&amp;npm start</StartupCommand>
-        <JavaScriptTestRoot>Src\</JavaScriptTestRoot>
-        <JavaScriptTestFramework>Jest</JavaScriptTestFramework>
-    </PropertyGroup>
-    <ItemGroup>
-        <Script Include="**" Exclude="*.esproj;**\node_modules\**" />
-    </ItemGroup>
-    <ItemGroup>
-        <TypeScriptCompile Include="Src\App.tsx" />
-    </ItemGroup>
 </Project>
