@@ -28,6 +28,13 @@ internal sealed class AuthService
     /// <summary>Login time (Unix seconds); copied unchanged on every renewal.</summary>
     public const string SessionStartClaim = "session_start";
 
+    /// <summary>
+    /// When the session ends for good (Unix seconds): the login time plus <see cref="JwtSettings.MaxSessionMinutes"/>,
+    /// or the token's own expiry when renewal is off. Only for Manager Web, to warn before the session ends; the
+    /// Manager itself decides from <see cref="SessionStartClaim"/>.
+    /// </summary>
+    public const string SessionEndClaim = "session_end";
+
     /// <summary>Keyed fingerprint of the password hash the session was started with.</summary>
     public const string PasswordFingerprintClaim = "pwd";
 
@@ -115,9 +122,10 @@ internal sealed class AuthService
     private LoginResponse CreateToken(UserDto user, string passwordHash, DateTimeOffset sessionStart, DateTimeOffset now)
     {
         var expiresAt = now.AddMinutes(_jwtSettings.ExpirationMinutes);
+        var sessionEnd = expiresAt;
         if (_jwtSettings.MaxSessionMinutes > 0)
         {
-            var sessionEnd = sessionStart.AddMinutes(_jwtSettings.MaxSessionMinutes);
+            sessionEnd = sessionStart.AddMinutes(_jwtSettings.MaxSessionMinutes);
             if (sessionEnd < expiresAt) expiresAt = sessionEnd;
         }
 
@@ -127,6 +135,7 @@ internal sealed class AuthService
             new(ClaimTypes.Name, user.Username),
             new(JwtRegisteredClaimNames.Iat, now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
             new(SessionStartClaim, sessionStart.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
+            new(SessionEndClaim, sessionEnd.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
             new(PasswordFingerprintClaim, PasswordFingerprint(passwordHash)),
         };
         if (user.IsSystemAdmin)

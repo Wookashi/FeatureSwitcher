@@ -49,6 +49,11 @@ What must not get worse:
   lifetime and there was activity since it was issued, Manager Web calls `/api/auth/refresh` and stores the
   new token. A failed renewal is not an error on its own: the current token is used until it expires, and
   the existing `401` handling then sends the user to the login page.
+- **Warning before the absolute limit.** Every token has a `session_end` claim (Unix time): the login time
+  plus `MaxSessionMinutes`, or the token's own expiry when renewal is off. Manager Web reads it and, in the
+  last 5 minutes, shows a warning with the time the session ends and a "Sign in again" button. Activity cannot
+  extend the session at that point, and a change sent after the end is refused with `401`, not carried out.
+  The Manager does not use the claim itself: renewal still decides from `session_start`.
 - **Configuration.** New setting `Jwt:MaxSessionMinutes` (environment variable `Jwt__MaxSessionMinutes`),
   default 720 (12 hours). `0` turns renewal off: the endpoint returns `401` and the behaviour is the same
   as before this change.

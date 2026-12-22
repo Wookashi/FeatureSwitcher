@@ -19,6 +19,11 @@ export interface TokenTimes {
   issuedAt: number;
   /** Milliseconds since epoch. */
   expiresAt: number;
+  /**
+   * Milliseconds since epoch: when the session ends for good and no renewal helps; null for tokens issued
+   * before the Manager added it.
+   */
+  sessionEndsAt: number | null;
 }
 
 /** Issue and expiry time of the stored token, or null when there is none or it cannot be read. */
@@ -32,7 +37,8 @@ export function getTokenTimes(): TokenTimes | null {
     // Claims are in seconds; tokens issued before session renewal have no iat.
     const expiresAt = payload.exp * 1000;
     const issuedAt = typeof payload.iat === 'number' ? payload.iat * 1000 : expiresAt;
-    return { issuedAt, expiresAt };
+    const sessionEndsAt = typeof payload.session_end === 'number' ? payload.session_end * 1000 : null;
+    return { issuedAt, expiresAt, sessionEndsAt };
   } catch {
     return null;
   }

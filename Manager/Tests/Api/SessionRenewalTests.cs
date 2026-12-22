@@ -68,6 +68,28 @@ public sealed class SessionRenewalTests : IDisposable
     }
 
     [Fact]
+    public async Task Login_TellsWhenTheSessionEnds()
+    {
+        var client = CreateClient();
+
+        var login = await SetupAdminAsync(client);
+
+        Assert.Equal(SessionStart(login.Token) + MaxSessionMinutes * 60, SessionEnd(login.Token));
+    }
+
+    [Fact]
+    public async Task Refresh_KeepsTheSessionEnd()
+    {
+        var client = CreateClient();
+        var sessionStart = DateTimeOffset.UtcNow.AddMinutes(-60);
+        var token = Resign((await SetupAdminAsync(client)).Token, SessionStartClaims(sessionStart));
+
+        var renewed = await ReadLoginAsync(await RefreshAsync(client, token));
+
+        Assert.Equal(sessionStart.AddMinutes(MaxSessionMinutes).ToUnixTimeSeconds(), SessionEnd(renewed.Token));
+    }
+
+    [Fact]
     public async Task Refresh_AfterTheSessionLimit_Is401()
     {
         var client = CreateClient();
@@ -163,6 +185,8 @@ public sealed class SessionRenewalTests : IDisposable
         var login = await SetupAdminAsync(client);
 
         AssertClose(DateTime.UtcNow.AddMinutes(60), login.ExpiresAt);
+        // Without renewal the session ends with the token.
+        Assert.Equal(new JwtSecurityTokenHandler().ReadJwtToken(login.Token).Payload.Expiration, SessionEnd(login.Token));
         Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(client, login.Token)).StatusCode);
     }
 
@@ -231,6 +255,9 @@ public sealed class SessionRenewalTests : IDisposable
 
     private static long SessionStart(string token)
         => long.Parse(new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.Single(c => c.Type == "session_start").Value);
+
+    private static long SessionEnd(string token)
+        => long.Parse(new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.Single(c => c.Type == "session_end").Value);
 
     private static Func<IEnumerable<Claim>, IEnumerable<Claim>> SessionStartClaims(DateTimeOffset sessionStart)
         => claims => claims

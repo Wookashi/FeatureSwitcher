@@ -1,5 +1,6 @@
 import { Navigate } from 'react-router-dom';
 import { getToken, isTokenExpired, getIsSystemAdmin } from './authToken';
+import SessionEndWarning from './SessionEndWarning';
 
 interface RequireAuthProps {
   children: React.ReactNode;
@@ -15,5 +16,10 @@ export default function RequireAuth({ children, requireAdmin }: RequireAuthProps
     return <Navigate to="/" replace />;
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <SessionEndWarning />
+    </>
+  );
 }
