@@ -34,4 +34,4 @@ A decision that has been accepted is not edited. To change it, write a new ADR a
 | [0007](0007-manager-session-renewed-while-the-user-is-active.md) | Manager session is renewed while the user is active | Accepted | 2026-12-20 |
 | [0008](0008-manager-refuses-to-start-with-unsafe-token-lifetimes.md) | Manager refuses to start with unsafe token lifetimes | Accepted | 2026-12-20 |
 | [0009](0009-client-saves-feature-states-to-a-file.md) | The client saves feature states to a file and starts from it without the Node | Accepted | 2026-12-20 |
-| [0010](0010-manager-and-node-run-on-dotnet-11.md) | The Manager and the Node run on .NET 11; the client stays on netstandard2.0 | Accepted | 2026-12-22 |
+| [0010](0010-manager-and-node-run-on-latest-dotnet.md) | The Manager and the Node run on the latest released .NET; the client stays on netstandard2.0 and the oldest supported LTS | Accepted | 2026-12-22 |
