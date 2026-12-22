@@ -139,7 +139,7 @@ public class FeatureSwitcherBasicClientConfigurationTests
 
         Assert.True(config.UseStateFile);
         Assert.Null(config.StateFilePath); // default location, resolved by AddFeatureFlags
-        Assert.Equal(TimeSpan.FromDays(7), config.MaxStateFileAge);
+        Assert.Equal(TimeSpan.FromDays(3), config.MaxStateFileAge);
     }
 
     [Fact]

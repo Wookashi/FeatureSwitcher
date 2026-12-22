@@ -13,8 +13,8 @@ namespace Wookashi.FeatureSwitcher.Client.Implementation;
 /// <param name="circuitBreakDuration">How long to serve cached states without contacting an unreachable Node. Defaults to 30 seconds.</param>
 /// <param name="useStateFile">Keep a state file, so the application can start without the Node (ADR 0009). Defaults to <c>true</c>.</param>
 /// <param name="stateFilePath">Where the state file is kept. Defaults to <c>null</c>: the default location.</param>
-/// <param name="maxStateFileAge">Do not use a state file synchronized longer ago than this. Defaults to 7 days.</param>
-/// <param name="stateSyncInterval">How often states are synchronized into the state file, from 1 minute to 24 hours. Defaults to 1 hour.</param>
+/// <param name="maxStateFileAge">Do not use a state file synchronized longer ago than this. Defaults to 3 days.</param>
+/// <param name="stateSyncInterval">How often states are synchronized into the state file, from 1 minute to 24 hours. Defaults to 30 minutes.</param>
 /// <exception cref="ArgumentNullException"><paramref name="nodeAddress"/> is null.</exception>
 /// <exception cref="ArgumentException">
 /// <paramref name="stateFilePath"/> is empty or set while <paramref name="useStateFile"/> is <c>false</c>,
@@ -55,7 +55,10 @@ public sealed class FeatureSwitcherBasicClientConfiguration(
     public static readonly TimeSpan MaxStateSyncInterval = TimeSpan.FromHours(24);
 
     /// <summary>Default <see cref="MaxStateFileAge"/>.</summary>
-    public static readonly TimeSpan DefaultMaxStateFileAge = TimeSpan.FromDays(7);
+    public static readonly TimeSpan DefaultMaxStateFileAge = TimeSpan.FromDays(3);
+
+    /// <summary>Default <see cref="StateSyncInterval"/>.</summary>
+    public static readonly TimeSpan DefaultStateSyncInterval = TimeSpan.FromMinutes(30);
 
     /// <inheritdoc />
     public bool UseStateFile { get; } = useStateFile;
@@ -64,11 +67,11 @@ public sealed class FeatureSwitcherBasicClientConfiguration(
     public string? StateFilePath { get; } = ValidateStateFilePath(stateFilePath, useStateFile);
 
     /// <inheritdoc />
-    public TimeSpan StateSyncInterval { get; } = ValidateSyncInterval(stateSyncInterval ?? TimeSpan.FromHours(1));
+    public TimeSpan StateSyncInterval { get; } = ValidateSyncInterval(stateSyncInterval ?? DefaultStateSyncInterval);
 
     /// <inheritdoc />
     public TimeSpan MaxStateFileAge { get; } =
-        ValidateMaxAge(maxStateFileAge ?? DefaultMaxStateFileAge, ValidateSyncInterval(stateSyncInterval ?? TimeSpan.FromHours(1)));
+        ValidateMaxAge(maxStateFileAge ?? DefaultMaxStateFileAge, ValidateSyncInterval(stateSyncInterval ?? DefaultStateSyncInterval));
 
     private static string? ValidateStateFilePath(string? path, bool useStateFile)
     {

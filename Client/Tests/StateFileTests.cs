@@ -28,14 +28,14 @@ public sealed class StateFileTests : IDisposable
     #region Configuration
 
     [Fact]
-    public void Configuration_Defaults_StateFileOn_SyncEveryHour_SevenDayLimit()
+    public void Configuration_Defaults_StateFileOn_SyncEveryHalfHour_ThreeDayLimit()
     {
         var configuration = new FeatureSwitcherBasicClientConfiguration(AppName, EnvironmentName, new Uri(NodeAddress));
 
         Assert.True(configuration.UseStateFile);
         Assert.Null(configuration.StateFilePath);
-        Assert.Equal(TimeSpan.FromDays(7), configuration.MaxStateFileAge);
-        Assert.Equal(TimeSpan.FromHours(1), configuration.StateSyncInterval);
+        Assert.Equal(TimeSpan.FromDays(3), configuration.MaxStateFileAge);
+        Assert.Equal(TimeSpan.FromMinutes(30), configuration.StateSyncInterval);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class StateFileTests : IDisposable
     [Fact]
     public void Configuration_MaxAgeShorterThanInterval_Throws()
     {
-        Assert.Throws<ArgumentException>(() => Configuration(maxStateFileAge: TimeSpan.FromMinutes(59)));
+        Assert.Throws<ArgumentException>(() => Configuration(maxStateFileAge: TimeSpan.FromMinutes(29)));
         Assert.Throws<ArgumentException>(() =>
             Configuration(maxStateFileAge: TimeSpan.FromHours(5), stateSyncInterval: TimeSpan.FromHours(6)));
     }
@@ -128,7 +128,7 @@ public sealed class StateFileTests : IDisposable
     [Fact]
     public void Configuration_MaxAgeEqualToInterval_IsAccepted()
     {
-        Assert.Equal(TimeSpan.FromHours(1), Configuration(maxStateFileAge: TimeSpan.FromHours(1)).MaxStateFileAge);
+        Assert.Equal(TimeSpan.FromMinutes(30), Configuration(maxStateFileAge: TimeSpan.FromMinutes(30)).MaxStateFileAge);
     }
 
     [Theory]

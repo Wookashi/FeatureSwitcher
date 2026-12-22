@@ -97,8 +97,8 @@ if (await featureManager.IsFeatureEnabledAsync("DarkMode"))
 | `circuitBreakDuration` | Optional. After the Node is found unreachable, how long to keep serving cached state without contacting the Node again. Defaults to 30 seconds. |
 | `useStateFile` | Optional. Keep a state file, so the application can start while the Node is unavailable, see [State file](#state-file). `false`: no file, and the application never starts without the Node. Defaults to `true`. |
 | `stateFilePath` | Optional. Where the state file is kept. Defaults to `null`: `<LocalApplicationData>/FeatureSwitcher/<application>-<environment>.json`. Must not be set together with `useStateFile: false`. |
-| `maxStateFileAge` | Optional. A state file synchronized longer ago is not used. Must not be shorter than `stateSyncInterval`. Defaults to 7 days. |
-| `stateSyncInterval` | Optional. How often states are synchronized into the state file, from 1 minute to 24 hours. Defaults to 1 hour. |
+| `maxStateFileAge` | Optional. A state file synchronized longer ago is not used. Must not be shorter than `stateSyncInterval`. Defaults to 3 days. |
+| `stateSyncInterval` | Optional. How often states are synchronized into the state file, from 1 minute to 24 hours. Defaults to 30 minutes. |
 
 `AddFeatureFlags` also takes the list of features to manage.
 
@@ -368,17 +368,20 @@ without a file, because they indicate misconfiguration. Applications that create
 
 The client keeps a copy of the feature states set in the Manager on disk. It is on by default:
 
-- **Synchronization:** right after startup and then every `stateSyncInterval` (default 1 hour), the client
+- **Synchronization:** right after startup and then every `stateSyncInterval` (default 30 minutes), the client
   asks the Node for the states of all its features in one request and writes the file. Feature checks
   never write it. The Node does not count this request as a use of the features, so cleanup candidates
   and read statistics are not affected.
 - **At startup** the states come from the Node; if it does not answer, from the file; for features not in
   the file, from `initialState`. The file is used only for the same application and environment and only if
-  it was synchronized within `maxStateFileAge` (default 7 days). The log says whether the file was used and
+  it was synchronized within `maxStateFileAge` (default 3 days). The log says whether the file was used and
   how old it is.
 - **Freshness:** a restart during a Node outage brings back the states of the last synchronization, so
   changes made in the Manager since then (at most one `stateSyncInterval`) are missing until the Node
-  answers.
+  answers. While the Node is down nobody can change its flags, so a long outage alone does not make the file
+  out of date. The age also grows while the application is stopped (in IIS, an idle pool stops it), and that
+  is what `maxStateFileAge` guards against: an application stopped for longer does not start on states that
+  may have changed meanwhile.
 - **Location:** by default `<LocalApplicationData>/FeatureSwitcher/<application>-<environment>.json`, a folder
   only the account running the application can write: `~/.local/share` on Linux and in containers,
   `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS. Set `stateFilePath` to keep it

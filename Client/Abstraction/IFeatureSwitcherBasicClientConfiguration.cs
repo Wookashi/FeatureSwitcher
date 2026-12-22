@@ -55,7 +55,7 @@ public interface IFeatureSwitcherBasicClientConfiguration
     TimeSpan MaxStateFileAge { get; }
 
     /// <summary>
-    /// How often the states are synchronized from the Node into <see cref="StateFilePath"/>. Default 1 hour.
+    /// How often the states are synchronized from the Node into <see cref="StateFilePath"/>. Default 30 minutes.
     /// </summary>
     TimeSpan StateSyncInterval { get; }
 }

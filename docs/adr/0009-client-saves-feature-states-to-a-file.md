@@ -50,8 +50,8 @@ Constraints:
 |---|---|---|
 | `useStateFile` | `true` | `false`: no file is read or written; the application never starts without the Node. |
 | `stateFilePath` | see below | Where the file is kept. |
-| `maxStateFileAge` | 7 days | An older file is not used. |
-| `stateSyncInterval` | 1 hour | How often the file is refreshed; 1 minute to 24 hours. |
+| `maxStateFileAge` | 3 days | An older file is not used. |
+| `stateSyncInterval` | 30 minutes | How often the file is refreshed; 1 minute to 24 hours. |
 
 `maxStateFileAge` must not be shorter than `stateSyncInterval`. Values outside these rules throw
 `ArgumentException` when the configuration is created.
@@ -156,6 +156,6 @@ Constraints:
   back.
 - Anyone who can write the file can change feature states for the time of a Node outage; the default
   location is writable only by the application's own account.
-- Each application instance sends one extra request to the Node per `stateSyncInterval` (by default one
+- Each application instance sends one extra request to the Node per `stateSyncInterval` (by default two
   per hour).
 - The Node must be updated before the file has any effect; this goes into the upgrade notes.
