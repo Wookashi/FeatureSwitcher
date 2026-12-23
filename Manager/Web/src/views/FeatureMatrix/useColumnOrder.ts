@@ -25,7 +25,8 @@ export interface ColumnOrderApi {
   canMoveRight: (name: string) => boolean;
 }
 
-export function useColumnOrder(nodeNames: string[]): ColumnOrderApi {
+/** Moves skip the columns for which `isHidden` is true, so a column swaps with its visible neighbour. */
+export function useColumnOrder(nodeNames: string[], isHidden: (name: string) => boolean = () => false): ColumnOrderApi {
   const [order, setOrder] = useState<string[]>(readStored);
 
   const orderedNames = useMemo(() => {
@@ -53,27 +54,32 @@ export function useColumnOrder(nodeNames: string[]): ColumnOrderApi {
   const swap = useCallback((name: string, delta: -1 | 1) => {
     setOrder((prev) => {
       const idx = prev.indexOf(name);
-      const target = idx + delta;
+      let target = idx + delta;
+      while (target >= 0 && target < prev.length && isHidden(prev[target])) target += delta;
       if (idx < 0 || target < 0 || target >= prev.length) return prev;
       const next = prev.slice();
       next[idx] = prev[target];
       next[target] = name;
       return next;
     });
-  }, []);
+  }, [isHidden]);
 
   const moveLeft = useCallback((name: string) => swap(name, -1), [swap]);
   const moveRight = useCallback((name: string) => swap(name, 1), [swap]);
 
   const canMoveLeft = useCallback(
-    (name: string) => orderedNames.indexOf(name) > 0,
-    [orderedNames]
+    (name: string) => {
+      const idx = orderedNames.indexOf(name);
+      return idx > 0 && orderedNames.slice(0, idx).some((n) => !isHidden(n));
+    },
+    [orderedNames, isHidden]
   );
   const canMoveRight = useCallback(
-    (name: string) =>
-      orderedNames.indexOf(name) >= 0 &&
-      orderedNames.indexOf(name) < orderedNames.length - 1,
-    [orderedNames]
+    (name: string) => {
+      const idx = orderedNames.indexOf(name);
+      return idx >= 0 && orderedNames.slice(idx + 1).some((n) => !isHidden(n));
+    },
+    [orderedNames, isHidden]
   );
 
   return { orderedNames, moveLeft, moveRight, canMoveLeft, canMoveRight };

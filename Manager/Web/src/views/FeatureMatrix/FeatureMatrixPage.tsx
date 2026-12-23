@@ -23,6 +23,8 @@ import {
   Modal,
   Popconfirm,
   Dropdown,
+  Popover,
+  Checkbox,
   theme as antTheme,
 } from 'antd';
 import {
@@ -50,12 +52,15 @@ import {
   LeftOutlined,
   RightOutlined,
   FileUnknownOutlined,
+  EyeOutlined,
+  EyeInvisibleOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
 import { makeApplicationRowKey, useFeatureMatrix } from './useFeatureMatrix';
 import { useTheme } from './theme';
 import { useColumnOrder } from './useColumnOrder';
+import { useHiddenNodes } from './useHiddenNodes';
 import { removeToken, useAuth } from '../../auth';
 import { ChangePasswordModal } from '../UserManagement';
 import { PendingDeletionModal, usePendingDeletion } from '../PendingDeletion';
@@ -255,7 +260,11 @@ export default function FeatureMatrixPage() {
   const { token } = antTheme.useToken();
 
   const nodeNames = useMemo(() => nodes.map((n) => n.name), [nodes]);
-  const { orderedNames, moveLeft, moveRight, canMoveLeft, canMoveRight } = useColumnOrder(nodeNames);
+  const { hidden: hiddenNodes, isHidden, setHidden, showAll: showAllNodes } = useHiddenNodes(nodeNames);
+  const { orderedNames, moveLeft, moveRight, canMoveLeft, canMoveRight } = useColumnOrder(nodeNames, isHidden);
+  // Hidden nodes are left out of the table and of every comparison; the unsigned-node warning and the
+  // details drawer still cover all nodes.
+  const visibleNames = useMemo(() => orderedNames.filter((n) => !hiddenNodes.has(n)), [orderedNames, hiddenNodes]);
 
   const orderedNodes = useMemo(() => {
     const byName = new Map(nodes.map((n) => [n.name, n]));
@@ -351,7 +360,10 @@ export default function FeatureMatrixPage() {
   }, [rows]);
 
   const filteredRows = useMemo(() => {
-    let result = rows;
+    // A feature registered only on hidden nodes has nothing to show.
+    let result = rows.filter(
+      (row) => hiddenNodes.size === 0 || visibleNames.some((n) => row.cells[n] !== undefined)
+    );
 
     if (searchText) {
       const lower = searchText.toLowerCase();
@@ -363,17 +375,17 @@ export default function FeatureMatrixPage() {
     }
 
     if (diffMode === 'unread') {
-      result = result.filter((row) => isUnreadOnAnyNode(row, nodeNames, unreadWarningAfterDays));
+      result = result.filter((row) => isUnreadOnAnyNode(row, visibleNames, unreadWarningAfterDays));
     } else if (diffMode === 'uniform') {
-      result = result.filter((row) => sameStateEverywhere(row, nodeNames) !== null);
+      result = result.filter((row) => sameStateEverywhere(row, visibleNames) !== null);
     } else if (diffMode === 'undescribed') {
-      result = result.filter((row) => lacksDescription(row, nodeNames));
+      result = result.filter((row) => lacksDescription(row, visibleNames));
     } else if (diffMode !== 'off') {
-      result = result.filter((row) => hasDifferences(row, nodeNames, diffMode));
+      result = result.filter((row) => hasDifferences(row, visibleNames, diffMode));
     }
 
     return result;
-  }, [rows, searchText, diffMode, nodeNames, unreadWarningAfterDays]);
+  }, [rows, searchText, diffMode, visibleNames, hiddenNodes, unreadWarningAfterDays]);
 
   // Convert flat rows to tree structure grouped by application
   const treeData = useMemo(() => {
@@ -464,7 +476,7 @@ export default function FeatureMatrixPage() {
       },
     ];
 
-    const nodeColumns: ColumnsType<TreeRow> = orderedNodes.map((node) => ({
+    const nodeColumns: ColumnsType<TreeRow> = orderedNodes.filter((node) => !hiddenNodes.has(node.name)).map((node) => ({
       title: (() => {
         const problem = unreachableNodes.get(node.name);
         const state = nodeStates.get(node.name);
@@ -527,6 +539,19 @@ export default function FeatureMatrixPage() {
                 onClick={(e) => {
                   e.stopPropagation();
                   moveRight(node.name);
+                }}
+              />
+            </Tooltip>
+            <Tooltip title={visibleNames.length > 1 ? 'Hide this node from the table and comparisons' : 'The last visible node cannot be hidden'}>
+              <Button
+                type="text"
+                size="small"
+                disabled={visibleNames.length <= 1}
+                icon={<EyeInvisibleOutlined />}
+                aria-label={`Hide ${node.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHidden(node.name, true);
                 }}
               />
             </Tooltip>
@@ -622,7 +647,7 @@ export default function FeatureMatrixPage() {
     }));
 
     return [...baseColumns, ...nodeColumns];
-  }, [orderedNodes, nodes, unreachableNodes, nodeStates, isLoading, toggleFeatureState, isAdmin, deleteNode, moveLeft, moveRight, canMoveLeft, canMoveRight, sharedFeatureInfo, token, orderedNames, unreadWarningAfterDays]);
+  }, [hiddenNodes, visibleNames, setHidden, orderedNodes, nodes, unreachableNodes, nodeStates, isLoading, toggleFeatureState, isAdmin, deleteNode, moveLeft, moveRight, canMoveLeft, canMoveRight, sharedFeatureInfo, token, orderedNames, unreadWarningAfterDays]);
 
   const isDark = themeMode === 'dark';
 
@@ -844,6 +869,44 @@ export default function FeatureMatrixPage() {
                     value={searchText}
                     onChange={(e) => setSearchText(e.target.value)}
                   />
+                  <Popover
+                    trigger="click"
+                    placement="bottomRight"
+                    title="Nodes in the table and comparisons"
+                    content={
+                      <Flex vertical gap={4} style={{ minWidth: 220 }}>
+                        {orderedNames.map((name) => {
+                          const visible = !hiddenNodes.has(name);
+                          return (
+                            <Checkbox
+                              key={name}
+                              checked={visible}
+                              // The last visible node stays.
+                              disabled={visible && visibleNames.length <= 1}
+                              onChange={(e) => setHidden(name, !e.target.checked)}
+                            >
+                              {name}
+                            </Checkbox>
+                          );
+                        })}
+                        <Divider style={{ margin: '4px 0' }} />
+                        <Button size="small" type="link" style={{ padding: 0, alignSelf: 'flex-start' }}
+                          disabled={hiddenNodes.size === 0} onClick={showAllNodes}>
+                          Show all nodes
+                        </Button>
+                      </Flex>
+                    }
+                  >
+                    <Tooltip title="Choose the nodes shown in the table and compared by the filters">
+                      <Button
+                        icon={hiddenNodes.size > 0 ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                        type={hiddenNodes.size > 0 ? 'primary' : 'default'}
+                        ghost={hiddenNodes.size > 0}
+                      >
+                        {hiddenNodes.size > 0 ? `Nodes: ${visibleNames.length} of ${orderedNames.length}` : 'Nodes'}
+                      </Button>
+                    </Tooltip>
+                  </Popover>
                   <Dropdown
                     trigger={['click']}
                     menu={{
