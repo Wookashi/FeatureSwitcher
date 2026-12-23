@@ -1,11 +1,11 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
   Collapse,
   Empty,
   Flex,
-  Popconfirm,
+  Modal,
   Space,
   Spin,
   Table,
@@ -67,6 +67,10 @@ export function FeatureName({ name }: { name: string }) {
 // Dates stay on one line, so "6:34:28 AM" never splits into two rows.
 const dateColumnStyle = { whiteSpace: 'nowrap' as const };
 
+function featureKey(f: PendingFeatureItem): string {
+  return `${f.applicationName}::${f.featureName}`;
+}
+
 export function PendingDeletionPanel({ pending }: PendingDeletionPanelProps) {
   const { features, applications, totalCount, isLoading, error, refresh, deleteBatch } = pending;
 
@@ -96,28 +100,45 @@ export function PendingDeletionPanel({ pending }: PendingDeletionPanelProps) {
     return Array.from(map.values()).sort((x, y) => x.nodeName.localeCompare(y.nodeName));
   }, [features, applications]);
 
-  const selectedFeatures = useMemo(() => {
-    return features.filter((f) =>
-      (selectedFeatureKeys[f.nodeId] ?? []).includes(`${f.applicationName}::${f.featureName}`));
-  }, [features, selectedFeatureKeys]);
+  const [modal, modalContextHolder] = Modal.useModal();
 
   const selectedApplications = useMemo(() => {
     return applications.filter((a) =>
       (selectedApplicationKeys[a.nodeId] ?? []).includes(a.applicationName));
   }, [applications, selectedApplicationKeys]);
 
-  const selectedCount = selectedFeatures.length + selectedApplications.length;
+  // Deleting an application deletes its features too, so they are shown selected (and locked) with it.
+  const isDeletedWithApplication = useCallback(
+    (f: PendingFeatureItem) => selectedApplications.some(
+      (a) => a.nodeId === f.nodeId && a.applicationName === f.applicationName),
+    [selectedApplications]);
+
+  const featuresOfSelectedApplications = useMemo(
+    () => features.filter(isDeletedWithApplication), [features, isDeletedWithApplication]);
+
+  // Features selected on their own; those of a selected application are deleted with it.
+  const separateFeatures = useMemo(() => {
+    return features.filter((f) => !isDeletedWithApplication(f)
+      && (selectedFeatureKeys[f.nodeId] ?? []).includes(featureKey(f)));
+  }, [features, selectedFeatureKeys, isDeletedWithApplication]);
+
+  const selectedCount = selectedApplications.length + featuresOfSelectedApplications.length + separateFeatures.length;
 
   const handleConfirmDelete = async () => {
     setIsDeleting(true);
     try {
-      const summary = await deleteBatch(selectedFeatures, selectedApplications);
+      const summary = await deleteBatch(separateFeatures, selectedApplications);
       const restoredCount = summary.failures.filter((f) => f.reason === 'restored').length;
       const errorCount = summary.failures.filter((f) => f.reason !== 'restored').length;
 
-      if (summary.successCount > 0) {
+      // An application counts with the features deleted with it.
+      const failedApplications = new Set(summary.failures.filter((f) => !f.featureName).map((f) => `${f.nodeName}::${f.applicationName}`));
+      const deletedWithApplications = featuresOfSelectedApplications
+        .filter((f) => !failedApplications.has(`${f.nodeName}::${f.applicationName}`)).length;
+      const deletedCount = summary.successCount + deletedWithApplications;
+      if (deletedCount > 0) {
         notification.success({
-          message: `Deleted ${summary.successCount} item${summary.successCount === 1 ? '' : 's'}`,
+          message: `Deleted ${deletedCount} item${deletedCount === 1 ? '' : 's'}`,
         });
       }
       if (restoredCount > 0) {
@@ -144,6 +165,49 @@ export function PendingDeletionPanel({ pending }: PendingDeletionPanelProps) {
     }
   };
 
+  const confirmDelete = () => {
+    modal.confirm({
+      centered: true,
+      width: 560,
+      title: `Permanently delete ${selectedCount} item${selectedCount === 1 ? '' : 's'}?`,
+      content: (
+        <div style={{ maxHeight: '50vh', overflowY: 'auto' }}>
+          {selectedApplications.map((a) => {
+            const own = features.filter((f) => f.nodeId === a.nodeId && f.applicationName === a.applicationName);
+            return (
+              <div key={`app-${a.nodeId}-${a.applicationName}`} style={{ marginBottom: 8 }}>
+                <Text strong><AppstoreOutlined /> {a.applicationName}</Text>
+                <Text type="secondary"> on {a.nodeName}</Text>
+                {own.length > 0 && (
+                  <div style={{ marginLeft: 20 }}>
+                    <Text type="warning">
+                      Also deletes its {own.length} feature{own.length === 1 ? '' : 's'}:
+                    </Text>{' '}
+                    <Text>{own.map((f) => f.featureName).join(', ')}</Text>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {separateFeatures.map((f) => (
+            <div key={`feature-${f.nodeId}-${featureKey(f)}`} style={{ marginBottom: 4 }}>
+              <Text><FlagOutlined /> {f.applicationName} / {f.featureName}</Text>
+              <Text type="secondary"> on {f.nodeName}</Text>
+            </div>
+          ))}
+          <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
+            This cannot be undone. All usage history will be removed. A flag still used by another application is kept
+            for that application.
+          </Text>
+        </div>
+      ),
+      okText: 'Delete',
+      okButtonProps: { danger: true },
+      cancelText: 'Cancel',
+      onOk: handleConfirmDelete,
+    });
+  };
+
   return (
     <>
       <Flex justify="space-between" align="center" style={{ marginBottom: 12 }}>
@@ -153,26 +217,18 @@ export function PendingDeletionPanel({ pending }: PendingDeletionPanelProps) {
           </Button>
           <Text type="secondary">{selectedCount} selected</Text>
         </Space>
-        <Popconfirm
-          title="Permanently delete selected items?"
-          description="This cannot be undone. All usage history will be removed."
-          onConfirm={handleConfirmDelete}
-          okText="Delete"
-          okButtonProps={{ danger: true, loading: isDeleting }}
-          cancelText="Cancel"
+        <Button
+          type="primary"
+          danger
+          icon={<DeleteOutlined />}
           disabled={selectedCount === 0}
+          loading={isDeleting}
+          onClick={confirmDelete}
         >
-          <Button
-            type="primary"
-            danger
-            icon={<DeleteOutlined />}
-            disabled={selectedCount === 0}
-            loading={isDeleting}
-          >
-            Delete {selectedCount > 0 ? `(${selectedCount})` : ''}
-          </Button>
-        </Popconfirm>
+          Delete {selectedCount > 0 ? `(${selectedCount})` : ''}
+        </Button>
       </Flex>
+      {modalContextHolder}
 
       {error && (
         <Alert type="error" showIcon style={{ marginBottom: 12 }} message={error} />
@@ -239,12 +295,27 @@ export function PendingDeletionPanel({ pending }: PendingDeletionPanelProps) {
                     <Table<PendingFeatureItem>
                       size="small"
                       dataSource={g.features}
-                      rowKey={(r) => `${r.applicationName}::${r.featureName}`}
+                      rowKey={featureKey}
                       pagination={false}
                       rowSelection={{
-                        selectedRowKeys: selectedFeatureKeys[g.nodeId] ?? [],
+                        selectedRowKeys: [
+                          ...(selectedFeatureKeys[g.nodeId] ?? []),
+                          ...g.features.filter(isDeletedWithApplication).map(featureKey),
+                        ],
+                        // Keys of features deleted with their application are shown, not stored: they
+                        // clear themselves when the application is unselected.
                         onChange: (keys) =>
-                          setSelectedFeatureKeys((prev) => ({ ...prev, [g.nodeId]: keys })),
+                          setSelectedFeatureKeys((prev) => ({
+                            ...prev,
+                            [g.nodeId]: keys.filter((k) => !g.features.some(
+                              (f) => featureKey(f) === k && isDeletedWithApplication(f))),
+                          })),
+                        getCheckboxProps: (r) => ({
+                          disabled: isDeletedWithApplication(r),
+                          title: isDeletedWithApplication(r)
+                            ? `Deleted with application ${r.applicationName}`
+                            : undefined,
+                        }),
                       }}
                       columns={[
                         { title: 'Application', dataIndex: 'applicationName', key: 'app' },
