@@ -103,22 +103,46 @@ internal sealed class FeatureRepository : IFeatureRepository
         return featureEntity?.IsEnabled ?? throw new FeatureNotFoundException("Feature not found");
     }
 
-    public Dictionary<string, bool> GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames)
+    public FeatureStatesDto GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames)
     {
         if (featureNames.Count == 0)
         {
-            return new Dictionary<string, bool>(StringComparer.Ordinal);
+            return new FeatureStatesDto(new Dictionary<string, bool>(StringComparer.Ordinal), []);
         }
 
-        return _context.ApplicationFeatures
+        var found = _context.ApplicationFeatures
             .Where(link => link.Application.Name == application.Name
-                           && link.Status == EntityStatus.Active
+                           && (link.Status == EntityStatus.Active || link.Status == EntityStatus.NotInCode)
                            && link.Feature.Status == EntityStatus.Active
                            && featureNames.Contains(link.Feature.Name))
-            .Select(link => new { link.Feature.Name, link.Feature.IsEnabled })
-            .AsEnumerable()
+            .Select(link => new { link.Id, link.Feature.Name, link.Feature.IsEnabled, link.Status })
+            .ToList();
+
+        var states = found
             .GroupBy(f => f.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().IsEnabled, StringComparer.Ordinal);
+
+        // The application named these features, so they are in its code. Usage is not touched (ADR 0009).
+        var notInCodeIds = found.Where(f => f.Status == EntityStatus.NotInCode).Select(f => f.Id).ToList();
+        if (notInCodeIds.Count == 0)
+        {
+            return new FeatureStatesDto(states, []);
+        }
+
+        var restored = new List<string>();
+        foreach (var link in _context.ApplicationFeatures.Include(l => l.Feature).Where(l => notInCodeIds.Contains(l.Id)).ToList())
+        {
+            if (link.Status != EntityStatus.NotInCode)
+            {
+                continue; // Changed since the query above.
+            }
+
+            MarkInCode(link);
+            restored.Add(link.Feature.Name);
+        }
+
+        _context.SaveChanges();
+        return new FeatureStatesDto(states, restored);
     }
 
     // ---- Mutations ----
@@ -199,6 +223,7 @@ internal sealed class FeatureRepository : IFeatureRepository
                     link.Status = EntityStatus.Active;
                     link.PendingDeletionSince = null;
                 }
+                MarkInCode(link);
                 link.LastUsedAt = now;
             }
 
@@ -221,19 +246,67 @@ internal sealed class FeatureRepository : IFeatureRepository
         _context.SaveChanges();
     }
 
+    public IReadOnlyList<string> MarkFeaturesNotInCode(ApplicationDto application, IReadOnlyCollection<string> featureNamesInCode)
+    {
+        var inCode = featureNamesInCode as ISet<string> ?? new HashSet<string>(featureNamesInCode, StringComparer.Ordinal);
+        var activeLinks = _context.ApplicationFeatures
+            .Include(link => link.Feature)
+            .Where(link => link.Application.Name == application.Name && link.Status == EntityStatus.Active)
+            .ToList();
+
+        var now = DateTime.UtcNow;
+        var marked = new List<string>();
+        foreach (var link in activeLinks.Where(link => !inCode.Contains(link.Feature.Name)))
+        {
+            link.Status = EntityStatus.NotInCode;
+            link.NotInCodeSince = now;
+            marked.Add(link.Feature.Name);
+        }
+
+        if (marked.Count > 0)
+        {
+            _context.SaveChanges();
+        }
+
+        return marked;
+    }
+
+    public int RestoreAllNotInCode()
+    {
+        var links = _context.ApplicationFeatures.Where(link => link.Status == EntityStatus.NotInCode).ToList();
+        foreach (var link in links)
+        {
+            MarkInCode(link);
+        }
+
+        if (links.Count > 0)
+        {
+            _context.SaveChanges();
+        }
+
+        return links.Count;
+    }
+
     public FeatureUpdateResultDto UpdateFeature(ApplicationDto application, FeatureDto featureDto)
     {
         var featureEntity = FindFeatureForApplication(application.Name, featureDto.Name, EntityStatus.Active);
 
         if (featureEntity is null)
         {
-            throw new FeatureNotFoundException("Feature not found");
+            var notInCode = _context.ApplicationFeatures.Any(link => link.Application.Name == application.Name
+                                                                     && link.Feature.Name == featureDto.Name
+                                                                     && link.Status == EntityStatus.NotInCode);
+            throw notInCode
+                ? new FeatureNotInCodeException(
+                    $"Feature '{featureDto.Name}' of application '{application.Name}' is not in the application's code, so its state cannot be changed through it.")
+                : new FeatureNotFoundException("Feature not found");
         }
 
         featureEntity.IsEnabled = featureDto.State;
         var affectedApplicationNames = _context.ApplicationFeatures
             .Where(link => link.FeatureId == featureEntity.Id
-                           && link.Status == EntityStatus.Active
+                           // A link hidden as not in code shares the state too (ADR 0011).
+                           && (link.Status == EntityStatus.Active || link.Status == EntityStatus.NotInCode)
                            && link.Application.Status == EntityStatus.Active)
             .Select(link => link.Application.Name)
             .OrderBy(name => name)
@@ -247,7 +320,7 @@ internal sealed class FeatureRepository : IFeatureRepository
     public void RecordFeatureUsage(ApplicationDto application, string featureName)
     {
         // Hot path (every flag-state read): a single projection query, no write. Only a link that
-        // has to be restored from PendingDeletion is written synchronously, so the state read that
+        // has to be restored from PendingDeletion or NotInCode is written synchronously, so the state read that
         // follows sees it as Active.
         var usage = _context.ApplicationFeatures
             .Where(l => l.Application.Name == application.Name && l.Feature.Name == featureName)
@@ -257,6 +330,7 @@ internal sealed class FeatureRepository : IFeatureRepository
                 l.ApplicationId,
                 l.FeatureId,
                 NeedsRestore = l.Status == EntityStatus.PendingDeletion
+                               || l.Status == EntityStatus.NotInCode
                                || l.Feature.Status == EntityStatus.PendingDeletion
                                || l.Application.Status == EntityStatus.PendingDeletion,
             })
@@ -307,13 +381,15 @@ internal sealed class FeatureRepository : IFeatureRepository
     {
         var now = DateTime.UtcNow;
         var stale = _context.ApplicationFeatures
-            .Where(link => link.Status == EntityStatus.Active && link.LastUsedAt < threshold)
+            .Where(link => (link.Status == EntityStatus.Active || link.Status == EntityStatus.NotInCode)
+                           && link.LastUsedAt < threshold)
             .ToList();
 
         foreach (var link in stale)
         {
             link.Status = EntityStatus.PendingDeletion;
             link.PendingDeletionSince = now;
+            link.NotInCodeSince = null;
         }
 
         if (stale.Count > 0)
@@ -405,6 +481,47 @@ internal sealed class FeatureRepository : IFeatureRepository
                 a.Name,
                 a.LastUsedAt,
                 a.PendingDeletionSince!.Value))
+            .ToList();
+    }
+
+    public List<NotInCodeFeatureDto> GetNotInCodeFeatures()
+    {
+        var links = _context.ApplicationFeatures
+            .Where(link => link.Status == EntityStatus.NotInCode)
+            .Select(link => new
+            {
+                link.Id,
+                ApplicationName = link.Application.Name,
+                FeatureName = link.Feature.Name,
+                link.Feature.IsEnabled,
+                link.NotInCodeSince,
+                link.LastUsedAt,
+            })
+            .ToList();
+
+        if (links.Count == 0)
+        {
+            return [];
+        }
+
+        var linkIds = links.Select(l => l.Id).ToList();
+        var lastReadDays = _context.ApplicationFeatureUsage
+            .Where(u => linkIds.Contains(u.ApplicationFeatureId) && u.UseCount > 0)
+            .GroupBy(u => u.ApplicationFeatureId)
+            .Select(g => new { LinkId = g.Key, LastReadDay = g.Max(u => u.UsageDay) })
+            .ToDictionary(x => x.LinkId, x => x.LastReadDay);
+
+        return links
+            .Select(l => new NotInCodeFeatureDto(
+                l.ApplicationName,
+                l.FeatureName,
+                l.IsEnabled,
+                // Set together with the status; the fallback only guards against a row changed by hand.
+                l.NotInCodeSince ?? l.LastUsedAt,
+                l.LastUsedAt)
+            {
+                LastReadAt = lastReadDays.TryGetValue(l.Id, out var day) ? DateTime.SpecifyKind(day, DateTimeKind.Utc) : null,
+            })
             .ToList();
     }
 
@@ -501,6 +618,17 @@ internal sealed class FeatureRepository : IFeatureRepository
 
     // ---- Helpers ----
 
+    /// <summary>Makes a NotInCode link Active: the application showed that the feature is in its code.</summary>
+    private static void MarkInCode(ApplicationFeatureEntity link)
+    {
+        if (link.Status == EntityStatus.NotInCode)
+        {
+            link.Status = EntityStatus.Active;
+        }
+
+        link.NotInCodeSince = null;
+    }
+
     private void RestoreLink(int applicationFeatureId, DateTime now)
     {
         var link = _context.ApplicationFeatures
@@ -513,6 +641,7 @@ internal sealed class FeatureRepository : IFeatureRepository
             return; // Permanently deleted in the meantime.
         }
 
+        MarkInCode(link);
         ApplyUse(link, now);
         ApplyUse(link.Feature, now);
         ApplyUse(link.Application, now);

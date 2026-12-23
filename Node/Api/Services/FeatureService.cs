@@ -77,8 +77,23 @@ internal sealed class FeatureService
         return _featureRepository.GetFeatureState(application, featureName);
     }
 
+    /// <summary>
+    /// Hides the application's features that its registration did not name (ADR 0011). Every name the
+    /// application sent counts, also one skipped for an invalid name, so a feature still in its code is
+    /// never hidden. Returns the names of the features hidden.
+    /// </summary>
+    internal IReadOnlyList<string> HideFeaturesMissingFromRegistration(ApplicationDto application, IEnumerable<string> registeredNames)
+    {
+        return _featureRepository.MarkFeaturesNotInCode(application, new HashSet<string>(registeredNames, StringComparer.Ordinal));
+    }
+
+    internal List<NotInCodeFeatureDto> GetNotInCodeFeatures()
+    {
+        return _featureRepository.GetNotInCodeFeatures();
+    }
+
     /// <summary>Not a use of the features: nothing is recorded (ADR 0009).</summary>
-    internal Dictionary<string, bool> GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames)
+    internal FeatureStatesDto GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames)
     {
         return _featureRepository.GetFeatureStates(application, featureNames);
     }

@@ -5,7 +5,6 @@ import {
   Collapse,
   Empty,
   Flex,
-  Modal,
   Popconfirm,
   Space,
   Spin,
@@ -18,7 +17,6 @@ import {
   AppstoreOutlined,
   CloudServerOutlined,
   DeleteOutlined,
-  ExclamationCircleOutlined,
   FlagOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
@@ -32,9 +30,7 @@ const { Text, Title } = Typography;
 
 type PendingState = ReturnType<typeof usePendingDeletion>;
 
-interface PendingDeletionModalProps {
-  open: boolean;
-  onClose: () => void;
+interface PendingDeletionPanelProps {
   pending: PendingState;
 }
 
@@ -45,7 +41,7 @@ interface NodeGroup {
   applications: PendingApplicationItem[];
 }
 
-function formatDateTime(value: string): string {
+export function formatDateTime(value: string): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleString();
@@ -54,7 +50,7 @@ function formatDateTime(value: string): string {
 // Long feature names (e.g. NewParallelCommissionCalculationWithOldCommissionTable)
 // must not wrap mid-word. <wbr> at camelCase and separator boundaries lets the
 // browser break only between words; copying the text is unaffected.
-function FeatureName({ name }: { name: string }) {
+export function FeatureName({ name }: { name: string }) {
   const parts = name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[._-])/);
   return (
     <Text code className="feature-name-wrap">
@@ -71,19 +67,17 @@ function FeatureName({ name }: { name: string }) {
 // Dates stay on one line, so "6:34:28 AM" never splits into two rows.
 const dateColumnStyle = { whiteSpace: 'nowrap' as const };
 
-export function PendingDeletionModal({ open, onClose, pending }: PendingDeletionModalProps) {
+export function PendingDeletionPanel({ pending }: PendingDeletionPanelProps) {
   const { features, applications, totalCount, isLoading, error, refresh, deleteBatch } = pending;
 
   const [selectedFeatureKeys, setSelectedFeatureKeys] = useState<Record<number, React.Key[]>>({});
   const [selectedApplicationKeys, setSelectedApplicationKeys] = useState<Record<number, React.Key[]>>({});
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // Refresh once whenever the modal opens — the page-level hook only polls hourly.
+  // Refresh once when the panel is shown; the hook itself only polls hourly.
   useEffect(() => {
-    if (open) {
-      void refresh();
-    }
-  }, [open, refresh]);
+    void refresh();
+  }, [refresh]);
 
   const grouped: NodeGroup[] = useMemo(() => {
     const map = new Map<number, NodeGroup>();
@@ -151,57 +145,42 @@ export function PendingDeletionModal({ open, onClose, pending }: PendingDeletion
   };
 
   return (
-    <Modal
-      title={
+    <>
+      <Flex justify="space-between" align="center" style={{ marginBottom: 12 }}>
         <Space>
-          <ExclamationCircleOutlined style={{ color: '#faad14' }} />
-          <span>Items Pending Permanent Deletion</span>
-          {totalCount > 0 && <Tag color="warning">{totalCount}</Tag>}
+          <Button icon={<ReloadOutlined spin={isLoading} />} onClick={refresh}>
+            Refresh
+          </Button>
+          <Text type="secondary">{selectedCount} selected</Text>
         </Space>
-      }
-      open={open}
-      onCancel={onClose}
-      width="min(1200px, 95vw)"
-      footer={
-        <Flex justify="space-between" align="center">
-          <Space>
-            <Button icon={<ReloadOutlined spin={isLoading} />} onClick={refresh}>
-              Refresh
-            </Button>
-            <Text type="secondary">{selectedCount} selected</Text>
-          </Space>
-          <Space>
-            <Button onClick={onClose}>Close</Button>
-            <Popconfirm
-              title="Permanently delete selected items?"
-              description="This cannot be undone. All usage history will be removed."
-              onConfirm={handleConfirmDelete}
-              okText="Delete"
-              okButtonProps={{ danger: true, loading: isDeleting }}
-              cancelText="Cancel"
-              disabled={selectedCount === 0}
-            >
-              <Button
-                type="primary"
-                danger
-                icon={<DeleteOutlined />}
-                disabled={selectedCount === 0}
-                loading={isDeleting}
-              >
-                Delete {selectedCount > 0 ? `(${selectedCount})` : ''}
-              </Button>
-            </Popconfirm>
-          </Space>
-        </Flex>
-      }
-    >
+        <Popconfirm
+          title="Permanently delete selected items?"
+          description="This cannot be undone. All usage history will be removed."
+          onConfirm={handleConfirmDelete}
+          okText="Delete"
+          okButtonProps={{ danger: true, loading: isDeleting }}
+          cancelText="Cancel"
+          disabled={selectedCount === 0}
+        >
+          <Button
+            type="primary"
+            danger
+            icon={<DeleteOutlined />}
+            disabled={selectedCount === 0}
+            loading={isDeleting}
+          >
+            Delete {selectedCount > 0 ? `(${selectedCount})` : ''}
+          </Button>
+        </Popconfirm>
+      </Flex>
+
       {error && (
         <Alert type="error" showIcon style={{ marginBottom: 12 }} message={error} />
       )}
 
       <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-        These application-feature links and applications have not been registered or read for the configured stale threshold.
-        Reading a feature again from its application restores that application-feature link automatically.
+        These application-feature links and applications have not been registered or read for the node's stale period
+        (30 days by default). Reading a feature again from its application, or registering it, restores it automatically.
       </Text>
 
       {isLoading && totalCount === 0 ? (
@@ -284,6 +263,6 @@ export function PendingDeletionModal({ open, onClose, pending }: PendingDeletion
           }))}
         />
       )}
-    </Modal>
+    </>
   );
 }

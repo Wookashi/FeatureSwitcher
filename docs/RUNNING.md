@@ -273,6 +273,7 @@ Listens on **5033** (HTTP). Mount a volume at **`/data`** to persist the databas
 | `NodeConfiguration__ConnectionString` | `Data Source=/data/fs_node.db` | SQLite DB path |
 | `NodeConfiguration__FeatureStaleAfter` | `30.00:00:00` | Idle time (`d.hh:mm:ss`) before a flag is marked pending-deletion |
 | `NodeConfiguration__FeatureCleanupInterval` | `1.00:00:00` | How often the soft-delete sweep runs |
+| `NodeConfiguration__HideFeaturesMissingFromRegistration` | `true` | Hide a flag from the Feature Matrix as no longer in the code when its application registers without it; nothing is deleted and a read or registration with it shows it again (ADR 0011). Set `false` when several programs with different flags register under one application name; at startup with `false`, every hidden flag is shown again |
 | `NodeConfiguration__DiagnosticsInterval` | _(not set — disabled)_ | How often memory/GC statistics are logged, e.g. `00:15:00`; not set or `00:00:00` disables |
 | `NodeConfiguration__UsageFlushInterval` | `00:01:00` | How often buffered flag usage (last-used time, daily read counts) is written to the database |
 | `NodeConfiguration__UsageRetention` | `60.00:00:00` | How long daily read counts are kept; older ones are deleted by the daily sweep. The last read shown in the Manager comes from them, so keep it at least as long as the Manager's `FeatureUsage__UnreadWarningAfter`. `00:00:00` keeps them indefinitely; values below 7 days are raised to 7 |
@@ -391,6 +392,18 @@ The Manager keeps you logged in; only the affected node shows the message.
 The node log says `The Manager does not sign its requests (older version), so this node refuses
 them`. Upgrade the Manager (recommended — always upgrade the Manager first), or set
 `ManagerSettings__AllowUnsignedRequestsUntilManagerSigns=true` on the node until the Manager is upgraded, then remove it.
+
+**A flag disappeared from the Feature Matrix right after a deployment.**
+Its application registered without it, so the node hides it as no longer in the code (ADR 0011);
+the node log says `App … registered without … feature(s) it registered before`. Admins find it on the
+Cleanup page, *Not in code*. If the flag is still in use — several programs with different flags register
+under the same application name — set `NodeConfiguration__HideFeaturesMissingFromRegistration=false` on
+the node and restart it; that shows every hidden flag again.
+
+**Downgrading a node to 1.3.x.**
+An older node does not know flags hidden as not in code: reads of them would answer 404 and applications
+would fall back to `initialState`. Start the node once with
+`NodeConfiguration__HideFeaturesMissingFromRegistration=false` first (it shows them again), then downgrade.
 
 **Calling a node's API directly answers 401.**
 Every node endpoint accepts only requests signed by the Manager, except the three the client

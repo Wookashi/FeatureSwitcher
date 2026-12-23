@@ -70,6 +70,9 @@ namespace Wookashi.FeatureSwitcher.Node.Database.Migrations
                     b.Property<string>("LinksJson")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("NotInCodeSince")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("PendingDeletionSince")
                         .HasColumnType("TEXT");
 

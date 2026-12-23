@@ -47,7 +47,7 @@ import {
   TeamOutlined,
   KeyOutlined,
   DeleteOutlined,
-  ExclamationCircleOutlined,
+  ClearOutlined,
   AuditOutlined,
   LeftOutlined,
   RightOutlined,
@@ -63,7 +63,7 @@ import { useColumnOrder } from './useColumnOrder';
 import { useHiddenNodes } from './useHiddenNodes';
 import { removeToken, useAuth } from '../../auth';
 import { ChangePasswordModal } from '../UserManagement';
-import { PendingDeletionModal, usePendingDeletion } from '../PendingDeletion';
+import { usePendingDeletion } from '../PendingDeletion';
 import { useAppVersion } from '../../version/useAppVersion';
 import type { FeatureMatrixRow, CellState, NodeDto, NodeStateDto } from './types';
 import { FeatureDetailsDrawer, type FeatureDetailsTarget } from './FeatureDetailsDrawer';
@@ -253,7 +253,6 @@ export default function FeatureMatrixPage() {
   const [searchText, setSearchText] = useState('');
   const [diffMode, setDiffMode] = useState<DiffMode>('off');
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
-  const [pendingDeletionOpen, setPendingDeletionOpen] = useState(false);
   const [detailsTarget, setDetailsTarget] = useState<FeatureDetailsTarget | null>(null);
   const pendingDeletion = usePendingDeletion(isAdmin);
 
@@ -697,18 +696,19 @@ export default function FeatureMatrixPage() {
             {isAdmin && (
               <Tooltip title={
                 pendingDeletion.totalCount > 0
-                  ? `${pendingDeletion.totalCount} item${pendingDeletion.totalCount === 1 ? '' : 's'} pending permanent deletion`
-                  : 'No flags pending deletion'
+                  ? `Cleanup: ${pendingDeletion.totalCount} item${pendingDeletion.totalCount === 1 ? '' : 's'} pending permanent deletion`
+                  : 'Cleanup: features not in code and pending deletion'
               }>
                 <Badge count={pendingDeletion.totalCount} size="small" offset={[-2, 2]}>
                   <Button
                     type="text"
                     icon={
-                      <ExclamationCircleOutlined
+                      <ClearOutlined
                         style={pendingDeletion.totalCount > 0 ? { color: '#faad14' } : undefined}
                       />
                     }
-                    onClick={() => setPendingDeletionOpen(true)}
+                    aria-label="Cleanup"
+                    onClick={() => navigate(pendingDeletion.totalCount > 0 ? '/cleanup?tab=pending-deletion' : '/cleanup')}
                   />
                 </Badge>
               </Tooltip>
@@ -1027,11 +1027,6 @@ export default function FeatureMatrixPage() {
         onClose={() => setPasswordModalOpen(false)}
       />
 
-      <PendingDeletionModal
-        open={pendingDeletionOpen}
-        onClose={() => setPendingDeletionOpen(false)}
-        pending={pendingDeletion}
-      />
 
       <FeatureDetailsDrawer
         target={detailsTarget}

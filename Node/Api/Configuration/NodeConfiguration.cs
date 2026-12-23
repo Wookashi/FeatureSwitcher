@@ -19,6 +19,15 @@ internal sealed class NodeConfiguration
     public TimeSpan FeatureCleanupInterval { get; set; } = TimeSpan.FromHours(24);
 
     /// <summary>
+    /// When an application registers without a feature it registered before, hide that feature from the
+    /// Manager's feature view as no longer in the application's code (ADR 0011). The flag keeps working
+    /// for instances that still read it, and a read or a registration with it shows it again. Turn this
+    /// off when several programs with different flags register under one application name; at startup
+    /// with it off, every hidden feature is shown again. Defaults to true.
+    /// </summary>
+    public bool HideFeaturesMissingFromRegistration { get; set; } = true;
+
+    /// <summary>
     /// How often runtime memory/GC statistics are logged. Disabled when not set (or zero) so the log is
     /// not cluttered by default; enable it (e.g. 00:15:00) when investigating memory issues. The
     /// one-time runtime summary at startup is always logged.

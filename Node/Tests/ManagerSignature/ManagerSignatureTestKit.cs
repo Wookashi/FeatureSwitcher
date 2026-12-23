@@ -145,18 +145,24 @@ internal sealed class NodeAppFactory : WebApplicationFactory<Program>
     private readonly string? _managerUrl;
     private readonly bool _allowUnsignedRequestsUntilManagerSigns;
     private readonly Action<IServiceCollection>? _configureServices;
+    private readonly IReadOnlyDictionary<string, string> _settings;
 
+    /// <param name="settings">Extra configuration, e.g. <c>NodeConfiguration:HideFeaturesMissingFromRegistration</c>.</param>
+    /// <param name="dbPath">Database file to use, to start a node again on the data of a previous one.</param>
     public NodeAppFactory(FakeManager manager, string? managerUrl = ManagerUrl, bool allowUnsignedRequestsUntilManagerSigns = false,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null, IReadOnlyDictionary<string, string>? settings = null,
+        string? dbPath = null)
     {
         _allowUnsignedRequestsUntilManagerSigns = allowUnsignedRequestsUntilManagerSigns;
         _configureServices = configureServices;
+        _settings = settings ?? new Dictionary<string, string>();
+        DbPath = dbPath ?? Path.Combine(Path.GetTempPath(), $"fs_node_sig_{Guid.NewGuid():N}.db");
         Manager = manager;
         Handler = new FakeManagerHandler(manager);
         _managerUrl = managerUrl;
     }
 
-    public string DbPath { get; } = Path.Combine(Path.GetTempPath(), $"fs_node_sig_{Guid.NewGuid():N}.db");
+    public string DbPath { get; }
 
     public FakeManager Manager { get; }
     public FakeManagerHandler Handler { get; }
@@ -169,6 +175,10 @@ internal sealed class NodeAppFactory : WebApplicationFactory<Program>
         builder.UseSetting("ManagerSettings:AllowUnsignedRequestsUntilManagerSigns", _allowUnsignedRequestsUntilManagerSigns ? "true" : "false");
         // appsettings.json points at /data; every node under test gets its own SQLite file instead.
         builder.UseSetting("NodeConfiguration:ConnectionString", $"Data Source={DbPath}");
+        foreach (var (key, value) in _settings)
+        {
+            builder.UseSetting(key, value);
+        }
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IHostedService>();

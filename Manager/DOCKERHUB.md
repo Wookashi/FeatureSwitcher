@@ -14,7 +14,7 @@ instances, forwards feature-state changes to the right Node, manages users
 - React 18 + Vite + Ant Design web UI (served from the same container)
 - REST API for nodes, applications, and feature state
 - JWT auth with RBAC (Admin / Editor / Viewer) and per-node access control
-- Audit logging and pending-deletion review for soft-deleted flags
+- Audit logging, and a Cleanup page with flags no longer in the code and flags pending deletion
 
 ## Tech
 - Runtime: **.NET 11.0** (base `mcr.microsoft.com/dotnet/aspnet:11.0`)

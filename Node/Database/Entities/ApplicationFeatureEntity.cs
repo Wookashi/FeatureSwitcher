@@ -28,6 +28,12 @@ public sealed class ApplicationFeatureEntity : IUsageTrackedEntity
 
     public DateTime? PendingDeletionSince { get; set; }
 
+    /// <summary>
+    /// When the link became <see cref="EntityStatus.NotInCode"/>: the first registration of the
+    /// application without this feature. <c>null</c> in any other status.
+    /// </summary>
+    public DateTime? NotInCodeSince { get; set; }
+
     [Required]
     public DateTime LastUsedAt { get; set; } = DateTime.UtcNow;
 

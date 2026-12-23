@@ -156,6 +156,28 @@ internal sealed class NodeService
         return pending ?? [];
     }
 
+    /// <summary>
+    /// Features hidden on the node as no longer in their application's code (ADR 0011); <c>null</c> when the
+    /// node is older and does not report them.
+    /// </summary>
+    public async Task<List<NotInCodeFeatureDto>?> GetNotInCodeFeaturesAsync(int nodeId, CancellationToken ct = default)
+    {
+        var node = GetNode(nodeId);
+        _logger.LogDebug("Fetching features not in code from node {NodeId} at {Url}", nodeId, node.Address);
+
+        using var response = await SendToNodeAsync(node, HttpMethod.Get, "/not-in-code/features", body: null, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            _logger.LogInformation(
+                "Node {NodeId} ({NodeName}) does not report features that are no longer in their application's code; update the node to 1.4.0 or later to see them",
+                nodeId, node.Name);
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<NotInCodeFeatureDto>>(ct) ?? [];
+    }
+
     public async Task<HttpResponseMessage> DeleteFeaturePermanentlyAsync(int nodeId, string appName, string featureName, CancellationToken ct = default)
     {
         var node = GetNode(nodeId);

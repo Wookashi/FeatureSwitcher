@@ -56,6 +56,35 @@ public sealed class FeatureRepositoryLifecycleTests
     }
 
     [Fact]
+    public void Sweep_MarksAStaleNotInCodeLinkPendingDeletion_LikeAnUnusedActiveOne()
+    {
+        var services = new ServiceCollection();
+        services.AddDatabase(string.Empty);
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var repository = scope.ServiceProvider.GetRequiredService<IFeatureRepository>();
+        var context = scope.ServiceProvider.GetRequiredService<IFeaturesDataContext>();
+
+        var id = Guid.NewGuid().ToString("N");
+        var app = new ApplicationDto($"SweepNotInCodeApp-{id}");
+        var removed = new FeatureDto($"Removed-{id}", true);
+        repository.RegisterApplication(app, [removed]);
+        Assert.Equal([removed.Name], repository.MarkFeaturesNotInCode(app, []));
+
+        var link = context.ApplicationFeatures.Single(l => l.Application.Name == app.Name);
+        link.LastUsedAt = DateTime.UtcNow.AddDays(-40);
+        context.SaveChanges();
+
+        Assert.Equal(1, repository.MarkStaleApplicationFeaturesPending(DateTime.UtcNow.AddDays(-30)));
+
+        Assert.DoesNotContain(repository.GetNotInCodeFeatures(), f => f.ApplicationName == app.Name);
+        Assert.Single(repository.GetPendingFeatures(), f => f.ApplicationName == app.Name);
+        Assert.Null(context.ApplicationFeatures.Single(l => l.Application.Name == app.Name).NotInCodeSince);
+    }
+
+    [Fact]
     public void UpdateFeature_ReturnsSharedScope_WhenFeatureIsUsedByMultipleApplications()
     {
         var services = new ServiceCollection();

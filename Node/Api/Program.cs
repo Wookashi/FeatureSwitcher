@@ -88,6 +88,8 @@ logger.LogInformation("Node Name: {NodeName}", nodeConfig?.Name ?? "(not set)");
 logger.LogInformation("Node Address: {NodeAddress}", nodeConfig?.Address ?? "(not set)");
 logger.LogInformation("Manager URL: {ManagerUrl}", managerSettings?.Url ?? "(not set)");
 logger.LogInformation("Manager Username: {Username}", string.IsNullOrEmpty(managerSettings?.Username) ? "(not set)" : managerSettings.Username);
+logger.LogInformation("Hide features missing from registration: {HideFeaturesMissingFromRegistration}",
+    nodeConfig?.HideFeaturesMissingFromRegistration ?? true);
 logger.LogInformation("Database: {ConnectionString}", string.IsNullOrEmpty(dbConnectionString) ? "(in-memory)" : $"{dbConnectionString} (configured)");
 logger.LogInformation("============================");
 
@@ -152,6 +154,20 @@ if (dbConnectionString != string.Empty)
     app.MigrateDatabase(logger);
 }
 
+// With hiding turned off, features hidden earlier as not in code are shown again (ADR 0011). This also
+// prepares a downgrade to a Node that does not know that status.
+if (nodeConfig is { HideFeaturesMissingFromRegistration: false })
+{
+    using var scope = app.Services.CreateScope();
+    var restored = scope.ServiceProvider.GetRequiredService<IFeatureRepository>().RestoreAllNotInCode();
+    if (restored > 0)
+    {
+        logger.LogInformation(
+            "NodeConfiguration__HideFeaturesMissingFromRegistration is false: {Count} feature(s) hidden as not in their application's code are shown again",
+            restored);
+    }
+}
+
 app.UseHttpsRedirection();
 
 // Every endpoint accepts only requests signed by this node's Manager (keys fetched from it), except those
@@ -214,6 +230,21 @@ app.MapPost("/applications",
 
             var featureService = new FeatureService(featureRepository);
             var adjustments = featureService.RegisterApplication(new ApplicationDto(registerModel.AppName), validFeatures);
+
+            // A registration without a feature it named before means the feature is probably gone from the
+            // code: it is hidden, not deleted (ADR 0011). Without a feature list nothing is concluded.
+            if (registerModel.Features is not null && (nodeConfig?.HideFeaturesMissingFromRegistration ?? true))
+            {
+                var hidden = featureService.HideFeaturesMissingFromRegistration(
+                    new ApplicationDto(registerModel.AppName), registerModel.Features.Select(f => f.FeatureName));
+                if (hidden.Count > 0)
+                {
+                    logger.LogInformation(
+                        "App {AppName} registered without {Count} feature(s) it registered before: {Features}. They are hidden in the Manager as no longer in the code; " +
+                        "instances that still read them keep working and show them again. Nothing was deleted; to keep such features shown, set NodeConfiguration__HideFeaturesMissingFromRegistration=false",
+                        registerModel.AppName, hidden.Count, string.Join(", ", hidden.Select(NameRules.ForLog)));
+                }
+            }
             foreach (var (featureName, problems) in adjustments)
             {
                 logger.LogWarning(
@@ -340,12 +371,19 @@ app.MapPost("/applications/{applicationName}/states",
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             var featureService = new FeatureService(featureRepository);
-            var states = featureService.GetFeatureStates(new ApplicationDto(applicationName), validNames);
+            var result = featureService.GetFeatureStates(new ApplicationDto(applicationName), validNames);
+            if (result.RestoredFromNotInCode.Count > 0)
+            {
+                logger.LogInformation(
+                    "App {AppName} named {Count} feature(s) hidden as not in its code in its state synchronization, so they are shown again: {Features}",
+                    NameRules.ForLog(applicationName), result.RestoredFromNotInCode.Count, string.Join(", ", result.RestoredFromNotInCode));
+            }
+
             logger.LogDebug("State synchronization for app {AppName}: {Found} of {Requested} feature(s) found",
-                NameRules.ForLog(applicationName), states.Count, featureNames.Length);
-            return Results.Ok(states);
+                NameRules.ForLog(applicationName), result.States.Count, featureNames.Length);
+            return Results.Ok(result.States);
         })
-    .WithDescription("Used by the client's background synchronization (ADR 0009). Returns the states of the named features of the application; unknown names are left out. Not counted as a use of the features.")
+    .WithDescription("Used by the client's background synchronization (ADR 0009). Returns the states of the named features of the application; unknown names are left out. Not counted as a use of the features. Features hidden as not in the application's code (ADR 0011) are included and shown again.")
     .WithTags("Client")
     .AllowWithoutManagerSignature()
     .Produces<Dictionary<string, bool>>(StatusCodes.Status200OK)
@@ -365,16 +403,27 @@ app.MapPut("/applications/{applicationName}/features/{featureName}",
                     featureName, featureState.State, applicationName, result.AffectedApplications);
                 return Results.Ok(result);
             }
+            catch (FeatureNotInCodeException ex)
+            {
+                logger.LogWarning(
+                    "State of feature {FeatureName} in app {AppName} was not changed: the application registered without it, so it is hidden as not in the code and its state is fixed",
+                    featureName, applicationName);
+                return Results.Problem(
+                    title: "Feature not in code",
+                    detail: ex.Message,
+                    statusCode: StatusCodes.Status409Conflict);
+            }
             catch (FeatureNotFoundException)
             {
                 logger.LogWarning("Feature {FeatureName} not found in app {AppName} while updating state", featureName, applicationName);
                 return Results.NotFound();
             }
         })
-    .WithDescription("Used by manager to set flag state.")
+    .WithDescription("Used by manager to set flag state. Returns 409 for a feature hidden as no longer in the application's code; its state is fixed.")
     .WithTags("Manager")
     .Produces(StatusCodes.Status200OK)
-    .ProducesProblem(StatusCodes.Status404NotFound);
+    .ProducesProblem(StatusCodes.Status404NotFound)
+    .ProducesProblem(StatusCodes.Status409Conflict);
 
 app.MapGet("/pending-deletion/features", (IFeatureRepository featureRepository) =>
     {
@@ -395,6 +444,16 @@ app.MapGet("/pending-deletion/applications", (IFeatureRepository featureReposito
     })
     .WithDescription("Lists applications currently soft-deleted (pending permanent deletion). Used by manager UI.")
     .WithTags("Manager");
+
+app.MapGet("/not-in-code/features", (IFeatureRepository featureRepository) =>
+    {
+        logger.LogDebug("Listing features not in their application's code");
+        var featureService = new FeatureService(featureRepository);
+        return Results.Ok(featureService.GetNotInCodeFeatures());
+    })
+    .WithDescription("Lists application features hidden because the application registered without them (ADR 0011). Used by manager UI.")
+    .WithTags("Manager")
+    .Produces<List<NotInCodeFeatureDto>>(StatusCodes.Status200OK);
 
 app.MapDelete("/applications/{applicationName}/features/{featureName}/pending",
         (string applicationName, string featureName, IFeatureRepository featureRepository) =>

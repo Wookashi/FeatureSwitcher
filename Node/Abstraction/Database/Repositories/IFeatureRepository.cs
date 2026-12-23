@@ -20,27 +20,43 @@ public interface IFeatureRepository
 
     /// <summary>
     /// States of the named features of the application, for the client's background synchronization
-    /// (ADR 0009). Only Active links to Active features; names that don't match are left out. Read-only: it is
-    /// not a use of the features, so it neither records usage nor restores anything pending deletion.
+    /// (ADR 0009). Active and NotInCode links to Active features; names that don't match are left out. It is
+    /// not a use of the features, so it neither records usage nor restores anything pending deletion. The
+    /// application naming a feature shows that it is in its code, so NotInCode links among them become
+    /// Active again (ADR 0011); that is the only write, and only when there is such a link.
     /// </summary>
-    public Dictionary<string, bool> GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames);
+    public FeatureStatesDto GetFeatureStates(ApplicationDto application, IReadOnlyCollection<string> featureNames);
 
     // ---- Mutations ----
 
     /// <summary>
-    /// Append-only: adds features that don't exist, restores any in PendingDeletion that are in
-    /// the payload. Existing Active features are left as-is. Bumps application LastUsedAt and
+    /// Append-only: adds features that don't exist, restores any in PendingDeletion or NotInCode that
+    /// are in the payload (features missing from it are hidden separately, by
+    /// <see cref="MarkFeaturesNotInCode"/>). Existing Active features are left as-is. Bumps application LastUsedAt and
     /// restores the application if it was PendingDeletion. Replaces the stored details of every
     /// registered link with <see cref="FeatureDto.Details"/> (expected to be sanitized already);
     /// <c>null</c> clears them.
     /// </summary>
     public void RegisterApplication(ApplicationDto application, List<FeatureDto> features);
 
+    /// <summary>
+    /// Marks the application's Active links to features not in <paramref name="featureNamesInCode"/> as
+    /// NotInCode (ADR 0011), after a registration that did not name them. Nothing is deleted and flag
+    /// states are not changed. Returns the names of the features marked.
+    /// </summary>
+    public IReadOnlyList<string> MarkFeaturesNotInCode(ApplicationDto application, IReadOnlyCollection<string> featureNamesInCode);
+
+    /// <summary>
+    /// Makes every NotInCode link Active again, used at startup when hiding features missing from a
+    /// registration is turned off. Returns the number of links restored.
+    /// </summary>
+    public int RestoreAllNotInCode();
+
     public FeatureUpdateResultDto UpdateFeature(ApplicationDto application, FeatureDto featureDto);
 
     /// <summary>
-    /// Records a single state read for the given (app, feature) pair on today's UTC date. If the link,
-    /// feature or application is PendingDeletion, it is restored immediately. The use itself
+    /// Records a single state read for the given (app, feature) pair on today's UTC date. If the link is
+    /// NotInCode, or the link, feature or application is PendingDeletion, it is restored immediately. The use itself
     /// (LastUsedAt and the application's daily read count) is buffered in memory and written by
     /// <see cref="FlushFeatureUsage"/>, so recording a use does not write to the database.
     /// Registrations update LastUsedAt but are not counted as reads.
@@ -57,7 +73,7 @@ public interface IFeatureRepository
     // ---- Sweep ----
 
     /// <summary>
-    /// Marks every Active application-feature link whose LastUsedAt is older than the threshold as PendingDeletion.
+    /// Marks every Active or NotInCode application-feature link whose LastUsedAt is older than the threshold as PendingDeletion.
     /// Returns the number transitioned.
     /// </summary>
     public int MarkStaleApplicationFeaturesPending(DateTime threshold);
@@ -78,6 +94,9 @@ public interface IFeatureRepository
 
     public List<PendingFeatureDto> GetPendingFeatures();
     public List<PendingApplicationDto> GetPendingApplications();
+
+    /// <summary>Links hidden as no longer in the application's code (ADR 0011).</summary>
+    public List<NotInCodeFeatureDto> GetNotInCodeFeatures();
 
     // ---- Permanent deletion (race-protected) ----
 

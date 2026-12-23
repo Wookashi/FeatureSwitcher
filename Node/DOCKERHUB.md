@@ -57,6 +57,7 @@ docker run -d \
 | `NodeConfiguration__ConnectionString` | `Data Source=/data/fs_node.db` | SQLite DB path |
 | `NodeConfiguration__FeatureStaleAfter` | `30.00:00:00` | Idle time before a flag is marked pending-deletion |
 | `NodeConfiguration__FeatureCleanupInterval` | `1.00:00:00` | How often the soft-delete sweep runs |
+| `NodeConfiguration__HideFeaturesMissingFromRegistration` | `true` | Hide a flag from the Manager as no longer in the code when its application registers without it; nothing is deleted. Set `false` when several programs with different flags share one application name |
 | `NodeConfiguration__DiagnosticsInterval` | _(not set — disabled)_ | How often memory/GC statistics are logged, e.g. `00:15:00`; not set or `00:00:00` disables |
 | `NodeConfiguration__UsageFlushInterval` | `00:01:00` | How often buffered flag usage (last-used time, daily read counts) is written to the database |
 | `NodeConfiguration__UsageRetention` | `60.00:00:00` | How long daily read counts are kept; older ones are deleted by the daily sweep. The last read shown in the Manager comes from them, so keep it at least as long as the Manager's `FeatureUsage__UnreadWarningAfter`. `00:00:00` keeps them indefinitely; values below 7 days are raised to 7 |

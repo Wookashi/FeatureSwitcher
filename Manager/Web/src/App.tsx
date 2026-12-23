@@ -9,6 +9,9 @@ const SetupPage = lazy(() => import('./views/Setup').then((m) => ({ default: m.S
 const UserManagementPage = lazy(() =>
   import('./views/UserManagement').then((m) => ({ default: m.UserManagementPage }))
 );
+const CleanupPage = lazy(() =>
+  import('./views/Cleanup').then((m) => ({ default: m.CleanupPage }))
+);
 const AuditLogPage = lazy(() =>
   import('./views/AuditLog').then((m) => ({ default: m.AuditLogPage }))
 );
@@ -33,6 +36,14 @@ export default function App() {
             element={
               <RequireAuth requireAdmin>
                 <UserManagementPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/cleanup"
+            element={
+              <RequireAuth requireAdmin>
+                <CleanupPage />
               </RequireAuth>
             }
           />

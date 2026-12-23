@@ -1,4 +1,4 @@
-export { PendingDeletionModal } from './PendingDeletionModal';
+export { PendingDeletionPanel } from './PendingDeletionPanel';
 export { usePendingDeletion } from './usePendingDeletion';
 export type {
   PendingFeatureItem,
@@ -6,3 +6,4 @@ export type {
   DeletionFailure,
   DeletionSummary,
 } from './types';
+export { FeatureName, formatDateTime } from './PendingDeletionPanel';

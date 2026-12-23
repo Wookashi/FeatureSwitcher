@@ -200,6 +200,36 @@ internal class NodesController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Features the node hides because their application registered without them (ADR 0011). For an older
+    /// node, <c>supported</c> is false and the list is empty.
+    /// </summary>
+    [HttpGet("{nodeId:int}/not-in-code/features")]
+    [Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> GetNotInCodeFeatures(int nodeId)
+    {
+        try
+        {
+            var features = await _nodeService.GetNotInCodeFeaturesAsync(nodeId);
+            return Ok(new { supported = features is not null, features = features ?? [] });
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            _logger.LogWarning("Node {NodeId} rejected the Manager's request signature while fetching features not in code", nodeId);
+            return NodeRejectedSignature();
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(ex, "Node {NodeId} unreachable while fetching features not in code", nodeId);
+            return StatusCode(StatusCodes.Status502BadGateway, "Node unreachable");
+        }
+        catch (OperationCanceledException ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Request to node {NodeId} timed out while fetching features not in code", nodeId);
+            return StatusCode(StatusCodes.Status504GatewayTimeout, "Node request timed out");
+        }
+    }
+
     [HttpDelete("{nodeId:int}/applications/{appName}/features/{featureName}/pending")]
     [Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> DeleteFeaturePermanently(int nodeId, string appName, string featureName)
@@ -306,6 +336,11 @@ internal class NodesController : ControllerBase
         {
             HttpStatusCode.OK => Ok(),
             HttpStatusCode.BadRequest => BadRequest(),
+            HttpStatusCode.NotFound => NotFound(
+                $"Feature '{featureName}' is not registered for application '{appName}' on this node. Refresh the view."),
+            // ADR 0011: the application registered without the feature, so its state is fixed.
+            HttpStatusCode.Conflict => Conflict(
+                $"Feature '{featureName}' is no longer in the code of application '{appName}', so its state cannot be changed. Refresh the view; it is listed on the Cleanup page."),
             HttpStatusCode.Unauthorized => NodeRejectedSignature(),
             HttpStatusCode.BadGateway => StatusCode(StatusCodes.Status502BadGateway, "Node unreachable"),
             HttpStatusCode.GatewayTimeout => StatusCode(StatusCodes.Status504GatewayTimeout, "Node request timed out"),
