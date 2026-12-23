@@ -75,14 +75,14 @@ export function NotInCodePanel({ notInCode }: NotInCodePanelProps) {
         </Button>
       </Flex>
 
-      {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} message={error} />}
+      {error && <Alert type="error" showIcon style={{ marginBottom: 12 }} title={error} />}
       {problems.map((p) => (
         <Alert key={p.nodeName} type="warning" showIcon style={{ marginBottom: 12 }}
-          message={`${p.nodeName}: the list could not be read`} description={p.message} />
+          title={`${p.nodeName}: the list could not be read`} description={p.message} />
       ))}
       {unsupportedNodes.length > 0 && (
         <Alert type="info" showIcon style={{ marginBottom: 12 }}
-          message={`${unsupportedNodes.join(', ')} ${unsupportedNodes.length === 1 ? 'does' : 'do'} not report features that are no longer in the code`}
+          title={`${unsupportedNodes.join(', ')} ${unsupportedNodes.length === 1 ? 'does' : 'do'} not report features that are no longer in the code`}
           description="This needs Node 1.4.0 or later." />
       )}
 

@@ -44,6 +44,23 @@ export function getTokenTimes(): TokenTimes | null {
   }
 }
 
+const NAME_CLAIM = 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name';
+
+/** Username of the stored token, or null when there is none or it cannot be read. */
+export function getUserName(): string | null {
+  const token = getToken();
+  if (!token) return null;
+  try {
+    // atob gives bytes; decode them as UTF-8 so names such as "Łukasz" come out right.
+    const bytes = Uint8Array.from(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    const name = payload[NAME_CLAIM] ?? payload.unique_name ?? payload.name;
+    return typeof name === 'string' ? name : null;
+  } catch {
+    return null;
+  }
+}
+
 export function isTokenExpired(): boolean {
   const times = getTokenTimes();
   return times === null || times.expiresAt < Date.now();

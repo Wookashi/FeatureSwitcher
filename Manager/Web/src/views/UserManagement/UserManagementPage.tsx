@@ -1,8 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
-  ConfigProvider,
-  Layout,
+  Card,
   Table,
   Tag,
   Button,
@@ -17,26 +15,19 @@ import {
   message,
   Switch,
   Flex,
-  theme as antTheme,
 } from 'antd';
 import {
   UserAddOutlined,
   EditOutlined,
   DeleteOutlined,
-  ArrowLeftOutlined,
-  SunOutlined,
-  MoonOutlined,
-  FlagOutlined,
-  TeamOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
 import { authFetch, useAuth } from '../../auth';
 import { useTheme } from '../FeatureMatrix/theme';
-import { useAppVersion } from '../../version/useAppVersion';
+import { AppShell } from '../../components/AppShell';
 
-const { Header, Content } = Layout;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const ROLE_DESCRIPTIONS: Record<string, string> = {
   Admin: 'Full access — manages users and nodes, can view and toggle every feature flag on every node.',
@@ -136,9 +127,7 @@ function NodeAccessEditor({ nodes, disabled }: { nodes: NodeRecord[]; disabled: 
 
 export default function UserManagementPage() {
   const [themeMode, toggleTheme] = useTheme();
-  const navigate = useNavigate();
   const { isAdmin } = useAuth();
-  const appVersion = useAppVersion();
 
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [nodes, setNodes] = useState<NodeRecord[]>([]);
@@ -153,7 +142,6 @@ export default function UserManagementPage() {
   const [createLoading, setCreateLoading] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
 
-  const isDark = themeMode === 'dark';
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -373,85 +361,27 @@ export default function UserManagementPage() {
     return null;
   }
 
-  const { token } = antTheme.useToken();
-
   return (
-    <ConfigProvider
-      theme={{
-        algorithm: isDark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
-        token: { colorPrimary: '#1677ff', borderRadius: 6 },
-      }}
+    <AppShell
+      title="Users"
+      subtitle="Who can sign in, and what they can see and change on each node."
+      themeMode={themeMode}
+      onToggleTheme={toggleTheme}
+      actions={
+        <Button type="primary" icon={<UserAddOutlined />} onClick={openCreate}>
+          Add user
+        </Button>
+      }
     >
-      <Layout style={{ minHeight: '100vh' }}>
-        <Header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '16px 24px',
-            background: isDark ? '#141414' : '#fff',
-            borderBottom: `1px solid ${isDark ? '#303030' : '#f0f0f0'}`,
-            height: 'auto',
-            lineHeight: 'normal',
-          }}
-        >
-          <Flex align="center" gap={16}>
-            <Button
-              type="text"
-              icon={<ArrowLeftOutlined />}
-              onClick={() => navigate('/')}
-            />
-            <TeamOutlined style={{ fontSize: 24, color: token.colorPrimary }} />
-            <div>
-              <Flex align="baseline" gap={8}>
-                <Title level={4} style={{ margin: 0, marginTop: 4, lineHeight: 1.2 }}>
-                  User Management
-                </Title>
-                {appVersion && (
-                  <Text type="secondary" style={{ fontSize: 11 }}>
-                    v{appVersion}
-                  </Text>
-                )}
-              </Flex>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                Manage users and their access
-              </Text>
-            </div>
-          </Flex>
-          <Space size="middle">
-            <Button
-              type="primary"
-              icon={<UserAddOutlined />}
-              onClick={openCreate}
-            >
-              Add User
-            </Button>
-            <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
-              <Switch
-                checked={isDark}
-                onChange={toggleTheme}
-                checkedChildren={<MoonOutlined />}
-                unCheckedChildren={<SunOutlined />}
-              />
-            </Tooltip>
-          </Space>
-        </Header>
-
-        <Content
-          style={{
-            padding: '32px 24px 24px 24px',
-            background: isDark ? '#000' : '#f5f5f5',
-          }}
-        >
-          <Table<UserRecord>
-            columns={columns}
-            dataSource={users}
-            rowKey="id"
-            loading={loading}
-            pagination={false}
-          />
-        </Content>
-      </Layout>
+      <Card variant="borderless" className="surface-card" styles={{ body: { padding: 0 } }}>
+        <Table<UserRecord>
+          columns={columns}
+          dataSource={users}
+          rowKey="id"
+          loading={loading}
+          pagination={false}
+        />
+      </Card>
 
       {/* Create User Modal */}
       <Modal
@@ -520,6 +450,6 @@ export default function UserManagementPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </ConfigProvider>
+    </AppShell>
   );
 }

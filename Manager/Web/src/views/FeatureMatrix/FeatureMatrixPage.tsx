@@ -1,14 +1,10 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   Badge,
-  ConfigProvider,
-  Layout,
   Table,
   Tag,
   Input,
   Button,
-  Switch,
   Space,
   Tooltip,
   Alert,
@@ -21,7 +17,6 @@ import {
   Divider,
   Flex,
   Modal,
-  Popconfirm,
   Dropdown,
   Popover,
   Checkbox,
@@ -32,8 +27,6 @@ import {
   CloseOutlined,
   QuestionOutlined,
   ReloadOutlined,
-  SunOutlined,
-  MoonOutlined,
   LoadingOutlined,
   AppstoreOutlined,
   FlagOutlined,
@@ -43,17 +36,14 @@ import {
   DisconnectOutlined,
   LockOutlined,
   UnlockOutlined,
-  LogoutOutlined,
-  TeamOutlined,
-  KeyOutlined,
   DeleteOutlined,
-  ClearOutlined,
-  AuditOutlined,
+  MoreOutlined,
   LeftOutlined,
   RightOutlined,
   FileUnknownOutlined,
   EyeOutlined,
   EyeInvisibleOutlined,
+  ShareAltOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
@@ -61,10 +51,9 @@ import { makeApplicationRowKey, useFeatureMatrix } from './useFeatureMatrix';
 import { useTheme } from './theme';
 import { useColumnOrder } from './useColumnOrder';
 import { useHiddenNodes } from './useHiddenNodes';
-import { removeToken, useAuth } from '../../auth';
-import { ChangePasswordModal } from '../UserManagement';
+import { useAuth } from '../../auth';
+import { AppShell } from '../../components/AppShell';
 import { usePendingDeletion } from '../PendingDeletion';
-import { useAppVersion } from '../../version/useAppVersion';
 import type { FeatureMatrixRow, CellState, NodeDto, NodeStateDto } from './types';
 import { FeatureDetailsDrawer, type FeatureDetailsTarget } from './FeatureDetailsDrawer';
 import {
@@ -78,8 +67,7 @@ import {
 } from './featureInsights';
 import { useUiSettings } from './useUiSettings';
 
-const { Header, Content } = Layout;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 // Horizontal space taken in a feature row before its name: the table's tree indent, the placeholder
 // for the expand icon (16 px icon + the 8 px margin set in the page styles) and the name's own margin.
@@ -125,11 +113,7 @@ function CellRenderer({ state, onClick, warnAfterDays }: CellRendererProps) {
     return (
       <Flex justify="center">
         <Tooltip title={state.reason || 'Unknown state'}>
-          <Tag
-            color="default"
-            icon={<QuestionOutlined />}
-            style={{ margin: 0, borderRadius: 6 }}
-          >
+          <Tag variant="filled" className="state-pill state-na" icon={<QuestionOutlined />}>
             N/A
           </Tag>
         </Tooltip>
@@ -169,17 +153,10 @@ function CellRenderer({ state, onClick, warnAfterDays }: CellRendererProps) {
     <Flex justify="center">
       <Tooltip title={tooltip}>
         <Tag
-          color={isEnabled ? 'success' : 'error'}
+          variant="filled"
           icon={isEnabled ? <CheckOutlined /> : <CloseOutlined />}
           onClick={onClick}
-          style={{
-            margin: 0,
-            cursor: onClick ? 'pointer' : 'default',
-            borderRadius: 6,
-            fontWeight: 500,
-            transition: 'all 0.2s ease',
-            ...(status === 'unread' ? { opacity: 0.45, borderStyle: 'dashed' } : {}),
-          }}
+          className={`state-pill ${isEnabled ? 'state-on' : 'state-off'}${onClick ? ' clickable' : ''}${status === 'unread' ? ' unread' : ''}`}
         >
           {isEnabled ? 'ON' : 'OFF'}
         </Tag>
@@ -244,19 +221,18 @@ function unsignedNodeHint(state: NodeStateDto | undefined): string | null {
 
 export default function FeatureMatrixPage() {
   const [themeMode, toggleTheme] = useTheme();
-  const navigate = useNavigate();
   const { isAdmin } = useAuth();
-  const appVersion = useAppVersion();
   const { nodes, rows, errors, unreachableNodes, nodeStates, isLoadingNodes, isLoading, refresh, toggleFeatureState, deleteNode } = useFeatureMatrix();
   const { unreadWarningAfterDays } = useUiSettings();
 
   const [searchText, setSearchText] = useState('');
   const [diffMode, setDiffMode] = useState<DiffMode>('off');
-  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [detailsTarget, setDetailsTarget] = useState<FeatureDetailsTarget | null>(null);
   const pendingDeletion = usePendingDeletion(isAdmin);
 
   const { token } = antTheme.useToken();
+  // Hook-based dialogs follow the page theme (the static Modal.confirm is always light).
+  const [modal, modalContextHolder] = Modal.useModal();
 
   const nodeNames = useMemo(() => nodes.map((n) => n.name), [nodes]);
   const { hidden: hiddenNodes, isHidden, setHidden, showAll: showAllNodes } = useHiddenNodes(nodeNames);
@@ -436,11 +412,9 @@ export default function FeatureMatrixPage() {
           if (record.isApplication) {
             return (
               <Space>
-                <AppstoreOutlined style={{ color: '#722ed1' }} />
+                <AppstoreOutlined style={{ color: token.colorTextSecondary }} />
                 <Text strong>{text}</Text>
-                <Tag color="purple" style={{ borderRadius: 10, marginLeft: 4 }}>
-                  {record.children?.length || 0}
-                </Tag>
+                <span className="count-chip">{record.children?.length || 0}</span>
               </Space>
             );
           }
@@ -452,7 +426,7 @@ export default function FeatureMatrixPage() {
                   className="feature-name-link"
                   onClick={() => setDetailsTarget({ application: record.application, feature: record.feature })}
                 >
-                  <Text code style={{ fontSize: 13 }}>{text}</Text>
+                  <code className="feature-name">{text}</code>
                 </span>
               </Tooltip>
               {lacksDescription(record, orderedNames) && (
@@ -464,7 +438,7 @@ export default function FeatureMatrixPage() {
                 <Tooltip
                   title={`Shared by ${sharedFeatureInfo.get(record.feature)!.apps.join(', ')}`}
                 >
-                  <Tag color="blue" style={{ borderRadius: 6, margin: 0 }}>
+                  <Tag variant="filled" className="small-tag shared-tag">
                     Shared
                   </Tag>
                 </Tooltip>
@@ -493,100 +467,85 @@ export default function FeatureMatrixPage() {
           <Tooltip title={tooltipContent}>
             <Space size={4}>
               {problem.signatureRejected
-                ? <LockOutlined style={{ color: '#ff4d4f' }} />
-                : <DisconnectOutlined style={{ color: '#ff4d4f' }} />}
-              <span style={{ color: '#ff4d4f' }}>{node.name}</span>
+                ? <LockOutlined style={{ color: token.colorError }} />
+                : <DisconnectOutlined style={{ color: token.colorError }} />}
+              <span className="node-name" style={{ color: token.colorError }}>{node.name}</span>
             </Space>
           </Tooltip>
         ) : (
           <Space size={4}>
             <Tooltip title={tooltipContent}>
-              <Space size={4}>
-                <CloudServerOutlined />
-                <span>{node.name}</span>
+              <Space size={6}>
+                <span className="node-dot" />
+                <span className="node-name">{node.name}</span>
               </Space>
             </Tooltip>
             {unsignedNodeHint(state) && (
               <Tooltip title={unsignedNodeHint(state)}>
-                <UnlockOutlined style={{ color: '#faad14' }} aria-label="Unsigned node" />
+                <UnlockOutlined style={{ color: token.colorWarning }} aria-label="Unsigned node" />
               </Tooltip>
             )}
           </Space>
         );
         const leftCanMove = canMoveLeft(node.name);
         const rightCanMove = canMoveRight(node.name);
-        const reorderButtons = (
-          <Space size={0}>
-            <Tooltip title="Move column left">
-              <Button
-                type="text"
-                size="small"
-                disabled={!leftCanMove}
-                icon={<LeftOutlined />}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  moveLeft(node.name);
-                }}
-              />
-            </Tooltip>
-            <Tooltip title="Move column right">
-              <Button
-                type="text"
-                size="small"
-                disabled={!rightCanMove}
-                icon={<RightOutlined />}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  moveRight(node.name);
-                }}
-              />
-            </Tooltip>
-            <Tooltip title={visibleNames.length > 1 ? 'Hide this node from the table and comparisons' : 'The last visible node cannot be hidden'}>
-              <Button
-                type="text"
-                size="small"
-                disabled={visibleNames.length <= 1}
-                icon={<EyeInvisibleOutlined />}
-                aria-label={`Hide ${node.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setHidden(node.name, true);
-                }}
-              />
-            </Tooltip>
-          </Space>
-        );
+        const menuItems = [
+          { key: 'left', icon: <LeftOutlined />, label: 'Move left', disabled: !leftCanMove },
+          { key: 'right', icon: <RightOutlined />, label: 'Move right', disabled: !rightCanMove },
+          {
+            key: 'hide',
+            icon: <EyeInvisibleOutlined />,
+            label: visibleNames.length > 1 ? 'Hide from table and comparisons' : 'The last visible node cannot be hidden',
+            disabled: visibleNames.length <= 1,
+          },
+          ...(isAdmin
+            ? [
+                { type: 'divider' as const },
+                { key: 'delete', icon: <DeleteOutlined />, label: 'Delete node', danger: true },
+              ]
+            : []),
+        ];
         return (
-          <Flex align="center" justify="space-between" gap={4}>
-            {reorderButtons}
+          <Flex align="center" justify="center" gap={2} className="node-col-head">
             {nodeLabel}
-            {isAdmin ? (
-              <Popconfirm
-                title={`Delete node "${node.name}"?`}
-                description="This will permanently remove the node and all its access records."
-                onConfirm={() => deleteNode(node.id)}
-                okText="Delete"
-                okButtonProps={{ danger: true }}
-                cancelText="Cancel"
-              >
-                <Tooltip title="Delete node">
-                  <Button
-                    type="text"
-                    size="small"
-                    danger
-                    icon={<DeleteOutlined />}
-                    onClick={(e) => e.stopPropagation()}
-                  />
-                </Tooltip>
-              </Popconfirm>
-            ) : (
-              <span style={{ width: 24 }} />
-            )}
+            <Dropdown
+              trigger={['click']}
+              placement="bottomRight"
+              menu={{
+                items: menuItems,
+                onClick: ({ key, domEvent }) => {
+                  domEvent.stopPropagation();
+                  if (key === 'left') moveLeft(node.name);
+                  if (key === 'right') moveRight(node.name);
+                  if (key === 'hide') setHidden(node.name, true);
+                  if (key === 'delete') {
+                    modal.confirm({
+                      centered: true,
+                      title: `Delete node "${node.name}"?`,
+                      content: 'This permanently removes the node from the Manager, with all its access records. The node itself keeps running.',
+                      okText: 'Delete',
+                      okButtonProps: { danger: true },
+                      cancelText: 'Cancel',
+                      onOk: () => deleteNode(node.id),
+                    });
+                  }
+                },
+              }}
+            >
+              <Button
+                type="text"
+                size="small"
+                className="node-col-menu"
+                icon={<MoreOutlined />}
+                aria-label={`Actions for ${node.name}`}
+                onClick={(e) => e.stopPropagation()}
+              />
+            </Dropdown>
           </Flex>
         );
       })(),
       key: node.name,
-      width: 180,
+      width: 160,
       align: 'center' as const,
       render: (_: unknown, record: TreeRow) => {
         if (record.isApplication) {
@@ -610,7 +569,8 @@ export default function FeatureMatrixPage() {
               const isShared = Boolean(sharedInfo && sharedInfo.nodes.includes(node.name));
               const actionLabel = cellState.value ? 'disable' : 'enable';
 
-              Modal.confirm({
+              modal.confirm({
+                centered: true,
                 title: isShared
                   ? `Change shared feature "${record.feature}"?`
                   : `${cellState.value ? 'Disable' : 'Enable'} "${record.feature}"?`,
@@ -646,157 +606,41 @@ export default function FeatureMatrixPage() {
     }));
 
     return [...baseColumns, ...nodeColumns];
-  }, [hiddenNodes, visibleNames, setHidden, orderedNodes, nodes, unreachableNodes, nodeStates, isLoading, toggleFeatureState, isAdmin, deleteNode, moveLeft, moveRight, canMoveLeft, canMoveRight, sharedFeatureInfo, token, orderedNames, unreadWarningAfterDays]);
+  }, [hiddenNodes, visibleNames, setHidden, orderedNodes, nodes, unreachableNodes, nodeStates, isLoading, toggleFeatureState, isAdmin, deleteNode, moveLeft, moveRight, canMoveLeft, canMoveRight, sharedFeatureInfo, token, modal, orderedNames, unreadWarningAfterDays]);
 
   const isDark = themeMode === 'dark';
 
   return (
-    <ConfigProvider
-      theme={{
-        algorithm: isDark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
-        token: {
-          colorPrimary: '#1677ff',
-          borderRadius: 6,
-        },
-      }}
-    >
-      <Layout style={{ minHeight: '100vh' }}>
-        {/* Header */}
-        <Header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '16px 24px',
-            background: isDark ? '#141414' : '#fff',
-            borderBottom: `1px solid ${isDark ? '#303030' : '#f0f0f0'}`,
-            height: 'auto',
-            lineHeight: 'normal',
-          }}
-        >
-          <Flex align="center" gap={16}>
-            <FlagOutlined style={{ fontSize: 24, color: token.colorPrimary }} />
-            <div>
-              <Flex align="baseline" gap={8}>
-                <Title level={4} style={{ margin: 0, marginTop: 4, lineHeight: 1.2 }}>
-                  Feature States
-                </Title>
-                {appVersion && (
-                  <Text type="secondary" style={{ fontSize: 11 }}>
-                    v{appVersion}
-                  </Text>
-                )}
-              </Flex>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                Manage feature flags across environments
-              </Text>
-            </div>
-          </Flex>
-          <Space size="middle">
-            {isAdmin && (
-              <Tooltip title={
-                pendingDeletion.totalCount > 0
-                  ? `Cleanup: ${pendingDeletion.totalCount} item${pendingDeletion.totalCount === 1 ? '' : 's'} pending permanent deletion`
-                  : 'Cleanup: features not in code and pending deletion'
-              }>
-                <Badge count={pendingDeletion.totalCount} size="small" offset={[-2, 2]}>
-                  <Button
-                    type="text"
-                    icon={
-                      <ClearOutlined
-                        style={pendingDeletion.totalCount > 0 ? { color: '#faad14' } : undefined}
-                      />
-                    }
-                    aria-label="Cleanup"
-                    onClick={() => navigate(pendingDeletion.totalCount > 0 ? '/cleanup?tab=pending-deletion' : '/cleanup')}
-                  />
-                </Badge>
-              </Tooltip>
-            )}
-            {isAdmin && (
-              <Tooltip title="Manage Users">
-                <Button
-                  type="text"
-                  icon={<TeamOutlined />}
-                  onClick={() => navigate('/users')}
-                />
-              </Tooltip>
-            )}
-            {isAdmin && (
-              <Tooltip title="Audit Log">
-                <Button
-                  type="text"
-                  icon={<AuditOutlined />}
-                  onClick={() => navigate('/audit-log')}
-                />
-              </Tooltip>
-            )}
-            <Tooltip title="Change Password">
-              <Button
-                type="text"
-                icon={<KeyOutlined />}
-                onClick={() => setPasswordModalOpen(true)}
-              />
-            </Tooltip>
-            <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
-              <Switch
-                checked={isDark}
-                onChange={toggleTheme}
-                checkedChildren={<MoonOutlined />}
-                unCheckedChildren={<SunOutlined />}
-              />
-            </Tooltip>
-            <Tooltip title="Sign out">
-              <Button
-                type="text"
-                icon={<LogoutOutlined />}
-                onClick={() => {
-                  removeToken();
-                  window.location.href = '/login';
-                }}
-              />
-            </Tooltip>
-          </Space>
-        </Header>
-
-        <Content
-          style={{
-            padding: '32px 24px 24px 24px',
-            background: isDark ? '#000' : '#f5f5f5',
-          }}
-        >
-          {/* Stats Cards */}
-          <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-            <Col xs={24} sm={8} lg={8}>
-              <Card variant="borderless" size="small">
-                <Statistic
-                  title={<Text type="secondary">Nodes</Text>}
-                  value={stats.nodes}
-                  prefix={<CloudServerOutlined style={{ color: token.colorPrimary }} />}
-                  loading={isLoadingNodes}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={8} lg={8}>
-              <Card variant="borderless" size="small">
-                <Statistic
-                  title={<Text type="secondary">Applications</Text>}
-                  value={stats.applications}
-                  prefix={<AppstoreOutlined style={{ color: '#722ed1' }} />}
-                  loading={isLoading}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={8} lg={8}>
-              <Card variant="borderless" size="small">
-                <Statistic
-                  title={<Text type="secondary">Shared</Text>}
-                  value={stats.shared}
-                  prefix={<FlagOutlined style={{ color: token.colorPrimary }} />}
-                  loading={isLoading}
-                />
-              </Card>
-            </Col>
+    <>
+      <AppShell
+        title="Features"
+        subtitle="Flag states of every application, side by side across your environments."
+        themeMode={themeMode}
+        onToggleTheme={toggleTheme}
+        cleanupCount={isAdmin ? pendingDeletion.totalCount : undefined}
+      >
+          {/* Stats */}
+          <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+            {[
+              { label: 'Nodes', value: stats.nodes, icon: <CloudServerOutlined />, color: token.colorPrimary, loading: isLoadingNodes },
+              { label: 'Applications', value: stats.applications, icon: <AppstoreOutlined />, color: '#7c5cff', loading: isLoading },
+              { label: 'Features', value: rows.length, icon: <FlagOutlined />, color: '#0ea5a4', loading: isLoading },
+              { label: 'Shared flags', value: stats.shared, icon: <ShareAltOutlined />, color: '#f59e0b', loading: isLoading },
+            ].map((stat) => (
+              <Col key={stat.label} xs={12} lg={6}>
+                <Card variant="borderless" className="surface-card">
+                  <Flex align="center" gap={14}>
+                    <span className="stat-icon" style={{ color: stat.color, background: `${stat.color}1a` }}>
+                      {stat.icon}
+                    </span>
+                    <div>
+                      <div className="stat-label">{stat.label}</div>
+                      <div className="stat-value">{stat.loading && !stat.value ? <Spin size="small" /> : stat.value}</div>
+                    </div>
+                  </Flex>
+                </Card>
+              </Col>
+            ))}
           </Row>
 
           {/* Nodes that accept unsigned requests: the only state in which the request signature protects nothing */}
@@ -806,7 +650,7 @@ export default function FeatureMatrixPage() {
               showIcon
               icon={<UnlockOutlined />}
               style={{ marginBottom: 16 }}
-              message={`${unsignedNodes.length} node${unsignedNodes.length !== 1 ? 's accept' : ' accepts'} requests without the Manager's signature`}
+              title={`${unsignedNodes.length} node${unsignedNodes.length !== 1 ? 's accept' : ' accepts'} requests without the Manager's signature`}
               description={
                 <>
                   <div>Anyone who can reach {unsignedNodes.length !== 1 ? 'these nodes' : 'this node'} can change {unsignedNodes.length !== 1 ? 'their' : 'its'} flags.</div>
@@ -834,7 +678,7 @@ export default function FeatureMatrixPage() {
               showIcon
               closable
               style={{ marginBottom: 16 }}
-              message={`${errors.length} error${errors.length !== 1 ? 's' : ''} occurred`}
+              title={`${errors.length} error${errors.length !== 1 ? 's' : ''} occurred`}
               description={
                 <ul style={{ margin: '8px 0 0 0', paddingLeft: 20 }}>
                   {errors.slice(0, 3).map((err) => (
@@ -854,11 +698,12 @@ export default function FeatureMatrixPage() {
           {/* Main Table Card */}
           <Card
             variant="borderless"
+            className="surface-card"
             title={
               <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
-                <Space size="middle">
-                  <Text strong style={{ fontSize: 16 }}>Features</Text>
-                  <Tag color="blue" style={{ borderRadius: 10, marginLeft: 4 }}>{rows.length}</Tag>
+                <Space size={8}>
+                  <Text strong style={{ fontSize: 15 }}>Feature matrix</Text>
+                  <span className="count-chip">{filteredRows.length === rows.length ? rows.length : `${filteredRows.length} of ${rows.length}`}</span>
                 </Space>
                 <Flex gap={12} wrap="wrap">
                   <Input
@@ -959,32 +804,16 @@ export default function FeatureMatrixPage() {
             }
           >
             {/* Legend */}
-            <Flex gap={24} style={{ marginBottom: 16 }} wrap="wrap">
-              <Text type="secondary">Legend:</Text>
-              <Space size="large">
-                <Space size={4}>
-                  <Tag color="success" style={{ borderRadius: 6 }}>ON</Tag>
-                  <Text type="secondary">Enabled</Text>
-                </Space>
-                <Space size={4}>
-                  <Tag color="error" style={{ borderRadius: 6 }}>OFF</Tag>
-                  <Text type="secondary">Disabled</Text>
-                </Space>
-                <Space size={4}>
-                  <Tag color="default" style={{ borderRadius: 6 }}>N/A</Tag>
-                  <Text type="secondary">Not available</Text>
-                </Space>
-                <Space size={4}>
-                  <Tag color="blue" style={{ borderRadius: 6 }}>Shared</Tag>
-                  <Text type="secondary">Used by multiple applications</Text>
-                </Space>
-                <Space size={4}>
-                  <Text type="secondary"><FileUnknownOutlined /> No description</Text>
-                </Space>
-              </Space>
+            <Flex gap={20} wrap="wrap" align="center" className="legend">
+              <span><Tag variant="filled" className="state-pill state-on" icon={<CheckOutlined />}>ON</Tag> Enabled</span>
+              <span><Tag variant="filled" className="state-pill state-off" icon={<CloseOutlined />}>OFF</Tag> Disabled</span>
+              <span><Tag variant="filled" className="state-pill state-na" icon={<QuestionOutlined />}>N/A</Tag> Not on this node</span>
+              <span><Tag variant="filled" className="small-tag shared-tag">Shared</Tag> Used by several applications</span>
+              <span><FileUnknownOutlined /> No description</span>
+              {isAdmin || nodes.some((n) => n.role === 'Editor')
+                ? <span className="legend-hint">Click a state to change it</span>
+                : null}
             </Flex>
-
-            <Divider style={{ margin: '0 0 16px 0' }} />
 
             {/* Table */}
             <Table<TreeRow>
@@ -1019,14 +848,10 @@ export default function FeatureMatrixPage() {
               rowClassName={(record) => record.isApplication ? 'app-row' : 'feature-row'}
             />
           </Card>
-        </Content>
-      </Layout>
+      </AppShell>
 
-      <ChangePasswordModal
-        open={passwordModalOpen}
-        onClose={() => setPasswordModalOpen(false)}
-      />
 
+      {modalContextHolder}
 
       <FeatureDetailsDrawer
         target={detailsTarget}
@@ -1037,32 +862,33 @@ export default function FeatureMatrixPage() {
       />
 
       <style>{`
+        .stat-icon {
+          display: inline-flex; align-items: center; justify-content: center;
+          width: 40px; height: 40px; border-radius: 10px; font-size: 18px;
+        }
+        .stat-label { font-size: 13px; color: ${token.colorTextSecondary}; }
+        .stat-value { font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.4px; }
+        .legend { margin-bottom: 14px; font-size: 12px; color: ${token.colorTextSecondary}; }
+        .legend .ant-tag { margin-right: 4px; }
+        .legend .state-pill { min-width: 0; }
+        .legend-hint { margin-left: auto; color: ${token.colorTextTertiary}; }
+        .node-col-head { white-space: nowrap; }
+        .node-name { font-weight: 600; }
+        .node-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: ${token.colorSuccess}; box-shadow: 0 0 0 3px ${token.colorSuccess}22; }
+        .node-col-menu { opacity: 0.45; }
+        .ant-table-thead > tr > th:hover .node-col-menu, .node-col-menu:focus-visible, .node-col-menu.ant-dropdown-open { opacity: 1; }
         .app-row > td {
-          background: ${isDark ? 'rgba(114, 46, 209, 0.08)' : 'rgba(114, 46, 209, 0.04)'} !important;
-          font-weight: 500;
+          background: ${isDark ? 'rgba(255, 255, 255, 0.025)' : '#fbfbfc'} !important;
         }
-        .app-row:hover > td {
-          background: ${isDark ? 'rgba(114, 46, 209, 0.15)' : 'rgba(114, 46, 209, 0.08)'} !important;
+        .app-row:hover > td { background: ${token.colorFillTertiary} !important; }
+        .ant-table-row:hover > td .ant-typography { color: inherit !important; }
+        .feature-name-link { cursor: pointer; }
+        .feature-name {
+          font-family: ${token.fontFamilyCode}; font-size: 13px; padding: 1px 6px; border-radius: 6px;
+          color: ${token.colorText}; background: ${token.colorFillTertiary};
+          transition: color 0.15s ease, background-color 0.15s ease;
         }
-        .feature-row:hover > td {
-          background: ${isDark ? 'rgba(22, 119, 255, 0.15)' : 'rgba(22, 119, 255, 0.08)'} !important;
-        }
-        .ant-table-row:hover > td .ant-typography {
-          color: inherit !important;
-        }
-        .ant-tag {
-          transition: transform 0.15s ease, box-shadow 0.15s ease;
-        }
-        .ant-tag[style*="cursor: pointer"]:hover {
-          transform: scale(1.08);
-          box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-        }
-        .ant-table-thead > tr > th {
-          background: ${isDark ? '#1f1f1f' : '#fafafa'} !important;
-        }
-        .feature-name-link {
-          cursor: pointer;
-        }
+        .feature-name-link:hover .feature-name { color: ${token.colorPrimary}; background: ${token.colorPrimaryBg}; }
         /* A long feature name wraps inside its own box, next to the row indent. Without this the
            whole name dropped below the indent: it started at the left edge of the column, under an
            empty first line, and the list looked misaligned. */
@@ -1082,18 +908,10 @@ export default function FeatureMatrixPage() {
           display: inline-block;
           word-break: break-word;
         }
-        .feature-name-link code {
-          transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
-        }
-        .feature-name-link:hover code {
-          color: ${token.colorPrimary};
-          border-color: ${isDark ? 'rgba(22, 119, 255, 0.5)' : token.colorPrimaryBorder};
-          background: ${isDark ? 'rgba(22, 119, 255, 0.15)' : token.colorPrimaryBg};
-        }
         .ant-table-row-expand-icon {
           margin-right: 8px !important;
         }
       `}</style>
-    </ConfigProvider>
+    </>
   );
 }

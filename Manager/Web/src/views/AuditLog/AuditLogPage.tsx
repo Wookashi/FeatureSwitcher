@@ -1,36 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import {
-  Button,
-  ConfigProvider,
-  Flex,
-  Layout,
-  Pagination,
-  Select,
-  Space,
-  Switch,
-  Table,
-  Tag,
-  Tooltip,
-  Typography,
-  theme as antTheme,
-} from 'antd';
-import {
-  ArrowLeftOutlined,
-  AuditOutlined,
-  FlagOutlined,
-  MoonOutlined,
-  ReloadOutlined,
-  SunOutlined,
-} from '@ant-design/icons';
+import { Button, Card, Flex, Pagination, Select, Table, Tag, Typography } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
 import { authFetch } from '../../auth';
 import { useTheme } from '../FeatureMatrix/theme';
-import { useAppVersion } from '../../version/useAppVersion';
+import { AppShell } from '../../components/AppShell';
 
-const { Header, Content } = Layout;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 interface AuditEntry {
   id: number;
@@ -50,9 +27,6 @@ const PAGE_SIZE = 50;
 
 export default function AuditLogPage() {
   const [themeMode, toggleTheme] = useTheme();
-  const navigate = useNavigate();
-  const appVersion = useAppVersion();
-  const isDark = themeMode === 'dark';
 
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [actions, setActions] = useState<string[]>([]);
@@ -106,7 +80,7 @@ export default function AuditLogPage() {
       dataIndex: 'timestamp',
       key: 'timestamp',
       width: 200,
-      render: (v: string) => new Date(v).toLocaleString(),
+      render: (v: string) => <Text type="secondary" style={{ whiteSpace: 'nowrap' }}>{new Date(v).toLocaleString()}</Text>,
       sorter: (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
       defaultSortOrder: 'descend',
     },
@@ -115,14 +89,14 @@ export default function AuditLogPage() {
       dataIndex: 'username',
       key: 'username',
       width: 160,
-      render: (v: string) => <Text code>{v}</Text>,
+      render: (v: string) => <Text strong={v !== 'system'} type={v === 'system' ? 'secondary' : undefined}>{v}</Text>,
     },
     {
       title: 'Action',
       dataIndex: 'action',
       key: 'action',
       width: 220,
-      render: (v: string) => <Tag color={ACTION_COLORS[v] ?? 'default'}>{v}</Tag>,
+      render: (v: string) => <Tag variant="filled" color={ACTION_COLORS[v] ?? 'default'} className="small-tag">{v}</Tag>,
     },
     {
       title: 'Details',
@@ -133,99 +107,50 @@ export default function AuditLogPage() {
     },
   ], []);
 
-  const { token } = antTheme.useToken();
-
   return (
-    <ConfigProvider
-      theme={{
-        algorithm: isDark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
-        token: { colorPrimary: '#1677ff', borderRadius: 6 },
-      }}
-    >
-      <Layout style={{ minHeight: '100vh' }}>
-        <Header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '16px 24px',
-            background: isDark ? '#141414' : '#fff',
-            borderBottom: `1px solid ${isDark ? '#303030' : '#f0f0f0'}`,
-            height: 'auto',
-            lineHeight: 'normal',
-          }}
-        >
-          <Flex align="center" gap={16}>
-            <Tooltip title="Back to Feature Matrix">
-              <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/')} />
-            </Tooltip>
-            <FlagOutlined style={{ fontSize: 24, color: token.colorPrimary }} />
-            <div>
-              <Flex align="baseline" gap={8}>
-                <Title level={4} style={{ margin: 0, marginTop: 4, lineHeight: 1.2 }}>
-                  <Space><AuditOutlined /> Audit Log</Space>
-                </Title>
-                {appVersion && <Text type="secondary" style={{ fontSize: 11 }}>v{appVersion}</Text>}
-              </Flex>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                Admin actions are recorded here
-              </Text>
-            </div>
-          </Flex>
-          <Space size="middle">
-            <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
-              <Switch
-                checked={isDark}
-                onChange={toggleTheme}
-                checkedChildren={<MoonOutlined />}
-                unCheckedChildren={<SunOutlined />}
-              />
-            </Tooltip>
-          </Space>
-        </Header>
-
-        <Content style={{ padding: '24px', background: isDark ? '#000' : '#f5f5f5' }}>
-          <Flex justify="space-between" align="center" wrap="wrap" gap={12} style={{ marginBottom: 16 }}>
-            <Space>
-              <Text type="secondary">Filter:</Text>
-              <Select
-                allowClear
-                placeholder="All actions"
-                style={{ width: 260 }}
-                value={actionFilter}
-                onChange={handleFilterChange}
-                options={actions.map((a) => ({ label: a, value: a }))}
-              />
-            </Space>
-            <Space>
-              <Button icon={<ReloadOutlined spin={isLoading} />} onClick={() => fetchPage(offset, actionFilter)}>
-                Refresh
-              </Button>
-            </Space>
-          </Flex>
-
-          <Table<AuditEntry>
-            columns={columns}
-            dataSource={entries}
-            rowKey="id"
-            loading={isLoading}
-            size="middle"
-            pagination={false}
+    <AppShell
+      title="Audit log"
+      subtitle="Every change made through the Manager, newest first."
+      themeMode={themeMode}
+      onToggleTheme={toggleTheme}
+      actions={
+        <>
+          <Select
+            allowClear
+            placeholder="All actions"
+            style={{ width: 240 }}
+            value={actionFilter}
+            onChange={handleFilterChange}
+            options={actions.map((a) => ({ label: a, value: a }))}
           />
+          <Button icon={<ReloadOutlined spin={isLoading} />} onClick={() => fetchPage(offset, actionFilter)}>
+            Refresh
+          </Button>
+        </>
+      }
+    >
+      <Card variant="borderless" className="surface-card" styles={{ body: { padding: 0 } }}>
+        <Table<AuditEntry>
+          columns={columns}
+          dataSource={entries}
+          rowKey="id"
+          loading={isLoading}
+          size="middle"
+          pagination={false}
+        />
+      </Card>
 
-          <Flex justify="end" style={{ marginTop: 16 }}>
-            <Pagination
-              current={Math.floor(offset / PAGE_SIZE) + 1}
-              pageSize={PAGE_SIZE}
-              showSizeChanger={false}
-              // The API returns up to PAGE_SIZE per request without a total count, so we drive
-              // pagination heuristically: there is a next page only when we got a full page back.
-              total={offset + entries.length + (entries.length === PAGE_SIZE ? PAGE_SIZE : 0)}
-              onChange={(page) => setOffset((page - 1) * PAGE_SIZE)}
-            />
-          </Flex>
-        </Content>
-      </Layout>
-    </ConfigProvider>
+      <Flex justify="end" style={{ marginTop: 16 }}>
+        <Pagination
+          current={Math.floor(offset / PAGE_SIZE) + 1}
+          pageSize={PAGE_SIZE}
+          showSizeChanger={false}
+          // The API returns up to PAGE_SIZE per request without a total count, so we drive
+          // pagination heuristically: there is a next page only when we got a full page back.
+          total={offset + entries.length + (entries.length === PAGE_SIZE ? PAGE_SIZE : 0)}
+          onChange={(page) => setOffset((page - 1) * PAGE_SIZE)}
+        />
+      </Flex>
+    </AppShell>
   );
 }

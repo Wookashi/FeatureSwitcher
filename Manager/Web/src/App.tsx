@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Spin } from 'antd';
 import { RequireAuth } from './auth';
+import { ThemeModeProvider } from './theme/ThemeModeProvider';
 
 const FeatureMatrixPage = lazy(() => import('./views/FeatureMatrix/FeatureMatrixPage'));
 const LoginPage = lazy(() => import('./views/Login').then((m) => ({ default: m.LoginPage })));
@@ -26,46 +27,48 @@ function RouteFallback() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/setup" element={<SetupPage />} />
-          <Route
-            path="/users"
-            element={
-              <RequireAuth requireAdmin>
-                <UserManagementPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/cleanup"
-            element={
-              <RequireAuth requireAdmin>
-                <CleanupPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/audit-log"
-            element={
-              <RequireAuth requireAdmin>
-                <AuditLogPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/"
-            element={
-              <RequireAuth>
-                <FeatureMatrixPage />
-              </RequireAuth>
-            }
-          />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
+    <ThemeModeProvider>
+      <BrowserRouter>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/setup" element={<SetupPage />} />
+            <Route
+              path="/users"
+              element={
+                <RequireAuth requireAdmin>
+                  <UserManagementPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/cleanup"
+              element={
+                <RequireAuth requireAdmin>
+                  <CleanupPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/audit-log"
+              element={
+                <RequireAuth requireAdmin>
+                  <AuditLogPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/"
+              element={
+                <RequireAuth>
+                  <FeatureMatrixPage />
+                </RequireAuth>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </ThemeModeProvider>
   );
 }

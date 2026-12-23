@@ -231,7 +231,7 @@ export function PendingDeletionPanel({ pending }: PendingDeletionPanelProps) {
       {modalContextHolder}
 
       {error && (
-        <Alert type="error" showIcon style={{ marginBottom: 12 }} message={error} />
+        <Alert type="error" showIcon style={{ marginBottom: 12 }} title={error} />
       )}
 
       <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>

@@ -224,13 +224,13 @@ function DetailsBody({ details }: { details?: FeatureDetails }) {
 
 function StateTag({ cell }: { cell?: CellState }) {
   if (cell?.kind !== 'value') {
-    return <Tag style={{ margin: 0 }}>N/A</Tag>;
+    return <Tag variant="filled" className="state-pill state-na">N/A</Tag>;
   }
   return (
     <Tag
-      color={cell.value ? 'success' : 'error'}
+      variant="filled"
+      className={`state-pill ${cell.value ? 'state-on' : 'state-off'}`}
       icon={cell.value ? <CheckOutlined /> : <CloseOutlined />}
-      style={{ margin: 0 }}
     >
       {cell.value ? 'ON' : 'OFF'}
     </Tag>
@@ -282,10 +282,10 @@ export function FeatureDetailsDrawer({ target, nodes, rows, onClose, warnAfterDa
           <Flex vertical gap={2}>
             <Space size={8}>
               <Text code style={{ fontSize: 15 }}>{target.feature}</Text>
-              {otherApps.length > 0 && <Tag color="blue" style={{ margin: 0 }}>Shared</Tag>}
+              {otherApps.length > 0 && <Tag variant="filled" className="small-tag shared-tag">Shared</Tag>}
             </Space>
             <Space size={6}>
-              <AppstoreOutlined style={{ color: '#722ed1' }} />
+              <AppstoreOutlined />
               <Text type="secondary" style={{ fontWeight: 400 }}>{target.application}</Text>
             </Space>
           </Flex>
@@ -385,7 +385,7 @@ export function FeatureDetailsDrawer({ target, nodes, rows, onClose, warnAfterDa
                     key: app,
                     label: (
                       <Space size={6}>
-                        <AppstoreOutlined style={{ color: '#722ed1' }} />
+                        <AppstoreOutlined />
                         <Text strong>{app}</Text>
                         {!details?.description && <Text type="secondary" style={{ fontSize: 12 }}>(no description)</Text>}
                       </Space>
