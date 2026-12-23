@@ -49,6 +49,7 @@ import {
   AuditOutlined,
   LeftOutlined,
   RightOutlined,
+  FileUnknownOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 
@@ -67,6 +68,7 @@ import {
   isUnreadOnAnyNode,
   readStatus,
   rowDetails,
+  lacksDescription,
   sameStateEverywhere,
 } from './featureInsights';
 import { useUiSettings } from './useUiSettings';
@@ -181,9 +183,13 @@ function CellRenderer({ state, onClick, warnAfterDays }: CellRendererProps) {
   );
 }
 
+const NO_DESCRIPTION_HINT =
+  'No description: what the flag does and what happens when it is off is not explained. Ask the developers of this application to add one: it can have several paragraphs and bullet lists, plus links such as a ticket, documentation or a runbook.';
+
 // 'unread' and 'uniform' are the cleanup candidates: features not read for the warning period, and
 // features with the same state on every node (fully rolled out or abandoned).
-type DiffMode = 'off' | 'value' | 'all' | 'unread' | 'uniform';
+// 'undescribed' lists features without a description on any node.
+type DiffMode = 'off' | 'value' | 'all' | 'unread' | 'uniform' | 'undescribed';
 
 function hasDifferences(row: FeatureMatrixRow, nodeNames: string[], mode: DiffMode): boolean {
   // Each comparable cell is reduced to a state token. In 'value' mode only
@@ -360,6 +366,8 @@ export default function FeatureMatrixPage() {
       result = result.filter((row) => isUnreadOnAnyNode(row, nodeNames, unreadWarningAfterDays));
     } else if (diffMode === 'uniform') {
       result = result.filter((row) => sameStateEverywhere(row, nodeNames) !== null);
+    } else if (diffMode === 'undescribed') {
+      result = result.filter((row) => lacksDescription(row, nodeNames));
     } else if (diffMode !== 'off') {
       result = result.filter((row) => hasDifferences(row, nodeNames, diffMode));
     }
@@ -436,6 +444,11 @@ export default function FeatureMatrixPage() {
                   <Text code style={{ fontSize: 13 }}>{text}</Text>
                 </span>
               </Tooltip>
+              {lacksDescription(record, orderedNames) && (
+                <Tooltip title={NO_DESCRIPTION_HINT}>
+                  <Text type="secondary"><FileUnknownOutlined aria-label="No description" /></Text>
+                </Tooltip>
+              )}
               {sharedFeatureInfo.has(record.feature) && (
                 <Tooltip
                   title={`Shared by ${sharedFeatureInfo.get(record.feature)!.apps.join(', ')}`}
@@ -847,11 +860,14 @@ export default function FeatureMatrixPage() {
                             : []),
                           { key: 'uniform', label: 'Same state on all nodes' },
                         ] },
+                        { type: 'group', label: 'Documentation', children: [
+                          { key: 'undescribed', label: 'Without description' },
+                        ] },
                       ],
                       onClick: ({ key }) => setDiffMode(key as DiffMode),
                     }}
                   >
-                    <Tooltip title="Filter features by state across nodes or by usage">
+                    <Tooltip title="Filter features by state across nodes, by usage or by missing description">
                       <Button
                         icon={<FilterOutlined />}
                         type={diffMode !== 'off' ? 'primary' : 'default'}
@@ -862,6 +878,7 @@ export default function FeatureMatrixPage() {
                           all: 'Differences (incl. N/A)',
                           unread: `Not read in ${unreadWarningAfterDays} days`,
                           uniform: 'Same state everywhere',
+                          undescribed: 'Without description',
                         }[diffMode]}
                       </Button>
                     </Tooltip>
@@ -897,6 +914,9 @@ export default function FeatureMatrixPage() {
                 <Space size={4}>
                   <Tag color="blue" style={{ borderRadius: 6 }}>Shared</Tag>
                   <Text type="secondary">Used by multiple applications</Text>
+                </Space>
+                <Space size={4}>
+                  <Text type="secondary"><FileUnknownOutlined /> No description</Text>
                 </Space>
               </Space>
             </Flex>

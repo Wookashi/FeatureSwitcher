@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Moq;
 using Moq.Protected;
 using Wookashi.FeatureSwitcher.Client.Abstraction.Models;
@@ -386,6 +387,143 @@ public class FeatureDetailsTests
         }
     }
 
+    #region Description in the constructor
+
+    [Fact]
+    public void Constructor_SetsTheDescription()
+    {
+        var feature = new FeatureStateModel("NewCheckout", initialState: true, description: "Single-page checkout.");
+
+        Assert.Equal("Single-page checkout.", feature.Description);
+        Assert.True(feature.InitialState);
+    }
+
+    [Fact]
+    public void Constructor_WithoutDescription_HasNone()
+    {
+        Assert.Null(new FeatureStateModel("NewCheckout").Description);
+    }
+
+    [Fact]
+    public void Constructor_DescriptionOverTheLimit_Throws()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new FeatureStateModel(
+            "NewCheckout", description: new string('x', FeatureDetailsLimits.MaxDescriptionLength + 1)));
+
+        Assert.Contains("Feature 'NewCheckout': description", ex.Message);
+    }
+
+    [Fact]
+    public void Constructor_SetsTheLinks()
+    {
+        var feature = new FeatureStateModel("NewCheckout",
+            description: """
+                Single-page checkout.
+
+                When OFF:
+                - customers get the multi-step flow
+                """,
+            links: ["https://jira.example.com/browse/SHOP-1423", new("Runbook", "https://wiki.example.com/runbook")]);
+
+        Assert.Equal("Single-page checkout.\n\nWhen OFF:\n- customers get the multi-step flow", feature.Description);
+        Assert.Equal(["https://jira.example.com/browse/SHOP-1423", "https://wiki.example.com/runbook"], feature.Links.Select(l => l.Url.AbsoluteUri));
+        Assert.Equal("Runbook", feature.Links[1].Title);
+    }
+
+    [Fact]
+    public void Constructor_WithoutLinks_HasNone()
+    {
+        Assert.Empty(new FeatureStateModel("NewCheckout").Links);
+    }
+
+    [Fact]
+    public void Constructor_TheSameLinkTwice_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => new FeatureStateModel(
+            "NewCheckout", links: ["https://jira.example.com/browse/SHOP-1", "https://jira.example.com/browse/SHOP-1"]));
+    }
+
+    [Fact]
+    public void WithLegacyName_SetsTheDescription()
+    {
+#pragma warning disable CS0618 // the legacy-name exception is what is tested
+        var feature = FeatureStateModel.WithLegacyName("Old payment module", description: "Payments for business customers.");
+#pragma warning restore CS0618
+
+        Assert.Equal("Payments for business customers.", feature.Description);
+    }
+
+    [Fact]
+    public void ObjectInitializer_StillOverridesTheDescription()
+    {
+        var feature = new FeatureStateModel("NewCheckout", description: "From the constructor.") { Description = "From the initializer." };
+
+        Assert.Equal("From the initializer.", feature.Description);
+    }
+
+    [Fact]
+    public void FeatureName_OutsideTheFormat_ShowsHowToUseTheDescription()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new FeatureStateModel("New checkout for business customers"));
+
+        Assert.Contains("description: ", ex.Message);
+    }
+
+    #endregion
+
+    #region Startup log of features without a description
+
+    [Fact]
+    public void FeaturesWithoutDescription_AreLoggedOnceAtStartup()
+    {
+        var logger = new Mock<ILogger<FeatureManager>>();
+
+        CreateFeatureManager(
+            [
+                new FeatureStateModel("Described", description: "Has one."),
+                new FeatureStateModel("Undescribed"),
+                new FeatureStateModel("Blank", description: "   "),
+                new CustomFeature("CustomUndescribed", null, []),
+                new NoDetailsFeature("NoDetails"),
+            ],
+            RecordingHandler().Handler,
+            logger.Object);
+
+        var messages = InformationMessages(logger).Where(m => m.Contains("have no description")).ToList();
+        var message = Assert.Single(messages);
+        Assert.Contains("4 feature(s) have no description: Undescribed, Blank, CustomUndescribed, NoDetails", message);
+        Assert.DoesNotContain("Described,", message);
+        // Tells developers what a description can hold and how to add links.
+        Assert.Contains("description: ", message);
+        Assert.Contains("bullet list", message);
+        Assert.Contains($"up to {FeatureDetailsLimits.MaxDescriptionLength} characters", message);
+        Assert.Contains("links: [", message);
+    }
+
+    [Fact]
+    public void AllFeaturesDescribed_NothingIsLogged()
+    {
+        var logger = new Mock<ILogger<FeatureManager>>();
+
+        CreateFeatureManager([new FeatureStateModel("Described", description: "Has one.")], RecordingHandler().Handler, logger.Object);
+
+        Assert.DoesNotContain(InformationMessages(logger), m => m.Contains("have no description"));
+    }
+
+    private static IEnumerable<string> InformationMessages(Mock<ILogger<FeatureManager>> logger) =>
+        logger.Invocations
+            .Where(i => i.Method.Name == "Log" && i.Arguments[0] is LogLevel.Information)
+            .Select(i => i.Arguments[2]?.ToString() ?? string.Empty);
+
+    private sealed class NoDetailsFeature(string name) : IFeatureStateModel
+    {
+        public string Name { get; } = name;
+        public bool InitialState => false;
+        public bool CurrentLocalState { get; set; }
+    }
+
+    #endregion
+
     private static (Mock<HttpMessageHandler> Handler, List<string> Bodies) RecordingHandler()
     {
         var bodies = new List<string>();
@@ -411,11 +549,12 @@ public class FeatureDetailsTests
         public IReadOnlyList<FeatureLink> Links { get; set; } = [];
     }
 
-    private static FeatureManager CreateFeatureManager(List<IFeatureStateModel> features, Mock<HttpMessageHandler> handlerMock)
+    private static FeatureManager CreateFeatureManager(
+        List<IFeatureStateModel> features, Mock<HttpMessageHandler> handlerMock, ILogger<FeatureManager>? logger = null)
     {
         var factoryMock = new Mock<IHttpClientFactory>();
         factoryMock.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handlerMock.Object));
-        return new FeatureManager("TestApp", "TestEnv", new Uri(NodeAddress), features, factoryMock.Object);
+        return new FeatureManager("TestApp", "TestEnv", new Uri(NodeAddress), features, factoryMock.Object, logger);
     }
 
     // A user-defined feature type that bypasses FeatureStateModel's setters.

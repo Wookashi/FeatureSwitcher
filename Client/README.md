@@ -23,8 +23,10 @@ services.AddFeatureFlags(
     config,
     new List<IFeatureStateModel>
     {
-        new FeatureStateModel("DarkMode", initialState: false),
-        new FeatureStateModel("NewCheckout", initialState: true),
+        new FeatureStateModel("DarkMode", initialState: false,
+            description: "Dark theme for the storefront. When OFF: the light theme only."),
+        new FeatureStateModel("NewCheckout", initialState: true,
+            description: "Single-page checkout. When OFF: the old multi-step flow."),
     });
 ```
 
@@ -63,8 +65,10 @@ var httpClientFactory = serviceProvider.GetRequiredService<IHttpClientFactory>()
 // 2. Define your features
 var features = new List<IFeatureStateModel>
 {
-    new FeatureStateModel("DarkMode", initialState: false),
-    new FeatureStateModel("NewCheckout", initialState: true),
+    new FeatureStateModel("DarkMode", initialState: false,
+        description: "Dark theme for the storefront. When OFF: the light theme only."),
+    new FeatureStateModel("NewCheckout", initialState: true,
+        description: "Single-page checkout. When OFF: the old multi-step flow."),
 };
 
 // 3. Create and initialize
@@ -180,25 +184,35 @@ format") now throw. Rename the flags you can retire; wrap the others in `WithLeg
 
 A feature can carry a description and links (ticket, documentation, runbook, dashboard…). The Manager
 shows them when the feature is opened, so whoever switches the flag knows what it does and what
-happens when it is turned off. Both are optional and set in code, next to the feature definition:
+happens when it is turned off. Keep the name short and put its meaning in the description: the name
+identifies the flag, the description explains it. Both are optional and set in code, next to the feature
+definition; at startup the client logs (Information) the features that have no description.
 
 ```csharp
-new FeatureStateModel("NewCheckout", initialState: true)
-{
-    Description = """
+new FeatureStateModel("NewCheckout", initialState: true,
+    description: """
         Replaces the legacy multi-step checkout with the single-page flow.
 
         When OFF:
         - customers are redirected to /checkout/legacy
         - carts stay compatible with both flows
         """,
-    Links =
+    links:
     [
         "https://jira.example.com/browse/SHOP-1423",                // just the URL
         new("Rollout plan", "https://wiki.example.com/rollout"),     // title first, then the URL
         new Uri(settings.DashboardUrl),                             // a Uri works too
-    ],
-},
+    ]),
+```
+
+The description can span several lines: write it as a raw string literal (`"""…"""`) as above, or with
+`\n` in an ordinary string. The `Description` and `Links` properties can also be set in an object
+initializer or after the feature is created, for example in a wrapper around the client:
+
+```csharp
+var feature = new FeatureStateModel("NewCheckout", initialState: true);
+feature.Description = "Single-page checkout. When OFF: the old multi-step flow.";
+feature.Links = ["https://jira.example.com/browse/SHOP-1423"];
 ```
 
 ### Formatting

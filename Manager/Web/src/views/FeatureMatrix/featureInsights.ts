@@ -39,6 +39,15 @@ export function rowDetails(row: Pick<FeatureMatrixRow, 'cells'>, nodeNames: stri
   return undefined;
 }
 
+/**
+ * Registered on at least one node, and no node has a description for it from this application (links
+ * alone do not explain what the flag does).
+ */
+export function lacksDescription(row: Pick<FeatureMatrixRow, 'cells'>, nodeNames: string[]): boolean {
+  const cells = nodeNames.map((name) => row.cells[name]).filter((cell) => cell?.kind === 'value');
+  return cells.length > 0 && !cells.some((cell) => cellDetails(cell)?.description);
+}
+
 // ---- Read activity ----
 
 // 'unknown': the node is too old to report reads; 'not-read-yet': no reads, but either registered

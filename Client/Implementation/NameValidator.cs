@@ -69,7 +69,9 @@ internal static class NameValidator
 
         throw new ArgumentException(
             $"{kind} name '{Shorten(name)}' doesn't follow the required format ({problem}): {FormatDescription}. " +
-            $"Use a shorter name and put details in the feature description. {legacyHint}",
+            $"Use a shorter name and put details in the feature description" +
+            (kind == "Feature" ? ", e.g. new FeatureStateModel(\"NewCheckout\", description: \"Single-page checkout. When OFF: the old multi-step flow.\")" : "") +
+            $". {legacyHint}",
             paramName);
     }
 

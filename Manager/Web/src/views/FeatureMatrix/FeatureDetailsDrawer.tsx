@@ -141,25 +141,42 @@ function Linkified({ text }: { text: string }) {
 
 // Minimal formatting that reads well as a plain string in C#:
 // blank line = new paragraph, lines starting with "- " = bullet list, other line breaks are kept.
+/** Splits a paragraph into runs of list lines ("- ") and other lines, keeping their order. */
+function lineRuns(block: string): { isList: boolean; lines: string[]; followedByList: boolean }[] {
+  const runs: { isList: boolean; lines: string[]; followedByList: boolean }[] = [];
+  for (const line of block.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const isList = line.startsWith('- ');
+    const last = runs[runs.length - 1];
+    if (last && last.isList === isList) {
+      last.lines.push(line);
+    } else {
+      if (last) last.followedByList = isList;
+      runs.push({ isList, lines: [line], followedByList: false });
+    }
+  }
+  return runs;
+}
+
 function FormattedDescription({ text }: { text: string }) {
   const blocks = text.trim().split(/\n\s*\n/);
   return (
     <div>
-      {blocks.map((block, i) => {
-        const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
-        const isList = lines.every((l) => l.startsWith('- '));
-        return isList ? (
-          <ul key={i} style={{ margin: '0 0 8px 0', paddingLeft: 20 }}>
-            {lines.map((l, j) => (
-              <li key={j}><Linkified text={l.slice(2)} /></li>
-            ))}
-          </ul>
-        ) : (
-          <Paragraph key={i} style={{ whiteSpace: 'pre-line', marginBottom: 8 }}>
-            <Linkified text={lines.join('\n')} />
-          </Paragraph>
-        );
-      })}
+      {blocks.flatMap((block, i) =>
+        // Consecutive lines starting with "- " form a list, also right under an intro line ("When OFF:").
+        lineRuns(block).map((run, j) =>
+          run.isList ? (
+            <ul key={`${i}-${j}`} style={{ margin: '0 0 8px 0', paddingLeft: 20 }}>
+              {run.lines.map((l, k) => (
+                <li key={k}><Linkified text={l.slice(2)} /></li>
+              ))}
+            </ul>
+          ) : (
+            <Paragraph key={`${i}-${j}`} style={{ whiteSpace: 'pre-line', marginBottom: run.followedByList ? 4 : 8 }}>
+              <Linkified text={run.lines.join('\n')} />
+            </Paragraph>
+          )
+        )
+      )}
     </div>
   );
 }
@@ -173,7 +190,9 @@ function DetailsBody({ details }: { details?: FeatureDetails }) {
           <Space orientation="vertical" size={4}>
             <Text type="secondary">This application didn't provide a description.</Text>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              Developers can add one in code using <Text code>Description</Text> and <Text code>Links</Text> —{' '}
+              Ask its developers to describe what the flag does and what happens when it is off. A description can
+              have several paragraphs and bullet lists, and the flag can have links such as a ticket, documentation or
+              a runbook —{' '}
               <a href={CLIENT_DOCS_URL} target="_blank" rel="noopener noreferrer">see the client documentation</a>.
             </Text>
           </Space>

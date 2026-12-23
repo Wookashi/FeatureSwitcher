@@ -232,6 +232,7 @@ public class FeatureManager : IFeatureManager
         }
 
         _features = registered;
+        LogFeaturesWithoutDescription(registered);
 
         _logger.LogInformation(
             "FeatureManager initialized for app '{AppName}' in environment '{Environment}' targeting node {NodeAddress} with {FeatureCount} feature(s)",
@@ -531,6 +532,27 @@ public class FeatureManager : IFeatureManager
                 "in a future major version of the client; rename them as the flags are retired — a renamed flag is " +
                 "a new flag on the Node. Names: {Names}",
                 legacy.Count, NameValidator.FormatDescription, string.Join("; ", legacy));
+        }
+    }
+
+    /// <summary>
+    /// Logs once at startup the features registered without a description, so it is visible where the code
+    /// runs that whoever switches them in the Manager will not know what they do.
+    /// </summary>
+    private void LogFeaturesWithoutDescription(List<RegisteredFeature> features)
+    {
+        var undescribed = features.Where(f => f.Description is null).Select(f => f.Name).ToList();
+        if (undescribed.Count > 0)
+        {
+            _logger.LogInformation(
+                "{Count} feature(s) have no description: {Names}. The Manager shows the description and links to whoever " +
+                "switches the flag, so say what the flag does and what happens when it is off. Add both in the constructor: " +
+                "new FeatureStateModel(name, initialState, description: \"\"\" ... \"\"\", links: [\"https://...\", " +
+                "new(\"Runbook\", \"https://...\")]). The description can span several lines in a raw string literal " +
+                "(\"\"\" ... \"\"\"): a blank line starts a paragraph, lines starting with \"- \" form a bullet list and " +
+                "http(s) URLs become links, up to {MaxLength} characters. Links can point to a ticket, documentation, a " +
+                "runbook or a dashboard. See \"Describing features\" in the client README",
+                undescribed.Count, string.Join(", ", undescribed), FeatureDetailsLimits.MaxDescriptionLength);
         }
     }
 

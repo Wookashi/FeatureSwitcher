@@ -12,23 +12,21 @@ namespace Wookashi.FeatureSwitcher.Client.Implementation;
 /// <code>
 /// var features = new List&lt;IFeatureStateModel&gt;
 /// {
-///     new FeatureStateModel("DarkMode", initialState: false),
-///     new FeatureStateModel("NewCheckout", initialState: true)
-///     {
-///         // Optional details shown in the Manager:
-///         Description = """
+///     new FeatureStateModel("DarkMode", initialState: false,
+///         description: "Dark theme for the storefront. When OFF: the light theme only."),
+///     new FeatureStateModel("NewCheckout", initialState: true,
+///         description: """
 ///             Replaces the legacy multi-step checkout with the single-page flow.
 ///
 ///             When OFF:
 ///             - customers are redirected to /checkout/legacy
 ///             - carts stay compatible with both flows
 ///             """,
-///         Links =
+///         links:
 ///         [
 ///             "https://jira.example.com/browse/SHOP-1423",
 ///             new("Rollout plan", "https://wiki.example.com/checkout/rollout"),
-///         ],
-///     },
+///         ]),
 /// };
 /// </code>
 /// </example>
@@ -112,16 +110,28 @@ public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
     /// the application has not reached the Node since startup. Choose the value that is safe during a Node
     /// outage. Defaults to false/disabled.
     /// </param>
+    /// <param name="description">
+    /// What the feature does and what happens when it is switched off, shown in the Manager to whoever
+    /// switches the flag; see <see cref="Description"/>. Keep the name short and put the meaning here. It can
+    /// span several lines; a raw string literal (<c>"""…"""</c>) keeps it readable.
+    /// </param>
+    /// <param name="links">
+    /// Links shown in the Manager, e.g. a ticket, documentation, runbook or dashboard; see <see cref="Links"/>.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="name"/> is outside the required format of <see cref="NameLimits"/>.
+    /// <paramref name="name"/> is outside the required format of <see cref="NameLimits"/>, or
+    /// <paramref name="description"/> or <paramref name="links"/> break the limits of <see cref="Description"/>
+    /// or <see cref="Links"/>.
     /// </exception>
-    public FeatureStateModel(string name, bool initialState = false)
-        : this(name, initialState, legacyName: false)
+    public FeatureStateModel(
+        string name, bool initialState = false, string? description = null, IReadOnlyList<FeatureLink>? links = null)
+        : this(name, initialState, legacyName: false, description, links)
     {
     }
 
-    private FeatureStateModel(string name, bool initialState, bool legacyName)
+    private FeatureStateModel(
+        string name, bool initialState, bool legacyName, string? description, IReadOnlyList<FeatureLink>? links)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
         NameValidator.ValidateRequired("Feature", name, nameof(name));
@@ -133,6 +143,8 @@ public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
         HasLegacyName = legacyName;
         InitialState = initialState;
         CurrentLocalState = initialState;
+        Description = description;
+        Links = links!;
     }
 
     /// <summary>
@@ -144,11 +156,15 @@ public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
     /// <see cref="NameLimits.LegacyMaxLength"/> characters, none of <c>/ \ ? # %</c> or control characters.
     /// </summary>
     /// <param name="name">The existing name of the flag.</param>
-    /// <param name="initialState">See <see cref="FeatureStateModel(string, bool)"/>.</param>
+    /// <param name="initialState">See <see cref="FeatureStateModel(string, bool, string, IReadOnlyList{FeatureLink})"/>.</param>
+    /// <param name="description">See <see cref="FeatureStateModel(string, bool, string, IReadOnlyList{FeatureLink})"/>.</param>
+    /// <param name="links">See <see cref="FeatureStateModel(string, bool, string, IReadOnlyList{FeatureLink})"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="name"/> is empty, starts or ends with whitespace, is longer than
-    /// <see cref="NameLimits.LegacyMaxLength"/> characters or contains characters that break URLs.
+    /// <see cref="NameLimits.LegacyMaxLength"/> characters or contains characters that break URLs, or
+    /// <paramref name="description"/> or <paramref name="links"/> break the limits of <see cref="Description"/>
+    /// or <see cref="Links"/>.
     /// </exception>
     /// <example>
     /// <code>
@@ -158,6 +174,7 @@ public sealed class FeatureStateModel : IFeatureStateModel, IFeatureDetails
     /// </code>
     /// </example>
     [Obsolete(LegacyNames.FeatureObsoleteMessage)]
-    public static FeatureStateModel WithLegacyName(string name, bool initialState = false) =>
-        new(name, initialState, legacyName: true);
+    public static FeatureStateModel WithLegacyName(
+        string name, bool initialState = false, string? description = null, IReadOnlyList<FeatureLink>? links = null) =>
+        new(name, initialState, legacyName: true, description, links);
 }
