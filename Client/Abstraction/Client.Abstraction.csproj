@@ -14,6 +14,12 @@
         <RepositoryUrl>https://github.com/Wookashi/FeatureSwitcher.git</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PackageTags>#featureflags</PackageTags>
+        <PackageReleaseNotes>2.0.0 is a major release with breaking changes. Upgrade guide: https://github.com/Wookashi/FeatureSwitcher/releases/tag/v1.4.0
+- The application can start while its Node is down, on the flag states set in the Manager, kept in a local state file (useStateFile, on by default; needs Node 1.4.0). allowStartWithoutNode is removed.
+- Flag and application names must follow the format: at most 50 characters, ASCII letters, digits, _ - . and starting with a letter. Keep existing names with FeatureStateModel.WithLegacyName or AllowLegacyApplicationName.
+- FeatureStateModel takes description and links in its constructor and is sealed.
+- NameLimits.RecommendedMaxLength and MaxLength are now FormatMaxLength and LegacyMaxLength; the FeatureSwitcherBasicClientConfiguration constructor order changed (requestTimeout is 4th).
+- Fixes: a dropped connection counts as an unavailable Node; flags are read from the Node again as soon as it answers.</PackageReleaseNotes>
         <PackageIcon>nuget.png</PackageIcon>
         <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
         <PackageReadmeFile>README.md</PackageReadmeFile>
